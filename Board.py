@@ -40,8 +40,15 @@ class Board:
             self.board[loc[0], loc[1]].room = room
 
     def _randomize_tokens(self, player_count: int) -> None:
+        self._randomize_players()
+        self._randomize_weapons()
+    
+    def _randomize_players(self) -> None:
         raise NotImplementedError()
     
+    def _randomize_weapons(self) -> None:
+        raise NotImplementedError()
+
     def __str__(self) -> str:
         formatter = {"object": lambda x: str(x)}
         return np.array2string(self.board, formatter=formatter)
