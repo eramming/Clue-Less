@@ -1,7 +1,7 @@
 import numpy as np
 from Room import Room
 from BoardSpace import BoardSpace
-from typing import Tuple
+from typing import Tuple, List
 
 ROOMS_HEIGHT: int = 3
 ROOMS_WIDTH: int = 3
@@ -17,16 +17,22 @@ ROOM_LOCS: dict = {
     Room.LOUNGE: (0, 4),
     Room.STUDY: (0, 0)
 }
+DEADSPOTS: List = [(1,1), (1, 3), (3, 1), (3, 3)]
 
 class Board:
     def __init__(self, player_count: int) -> None:
         board_width: int = ROOMS_WIDTH + (ROOMS_WIDTH-1)*HALLWAY_LENGTH
         board_height: int = ROOMS_HEIGHT + (ROOMS_HEIGHT-1)*HALLWAY_LENGTH
-        self.board: np.ndarray = np.array([[BoardSpace()]*board_width for _ in range(board_height)],
+        self.board: np.ndarray = np.array([[BoardSpace() for _ in range(board_width)] for _ in range(board_height)],
                                           dtype=BoardSpace)
+        self._remove_invalid_spaces()
         self._assign_rooms()
         print(self)
         self._randomize_tokens(player_count)
+
+    def _remove_invalid_spaces(self) -> None:
+        for d in DEADSPOTS:
+            self.board[d[0], d[1]] = None
 
     def _assign_rooms(self) -> None:
         for room in Room:
