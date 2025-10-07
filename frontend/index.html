@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Clue Game Test</title>
+</head>
+<body>
+  <h1>Clue Game WebSocket Test</h1>
+  <button id="start">Start Game</button>
+  <script>
+    let ws;
+
+    document.getElementById("start").onclick = async () => {
+      const res = await fetch("http://127.0.0.1:8000/start", { method: "POST" });
+      const { game_id } = await res.json();
+      const joinRes = await fetch(`http://127.0.0.1:8000/join/${game_id}?player_name=Alice`, { method: "POST" });
+      const { player_id } = await joinRes.json();
+
+      ws = new WebSocket(`ws://127.0.0.1:8000/ws/${game_id}/${player_id}`);
+
+      ws.onopen = () => ws.send(JSON.stringify({ action: "move" }));
+      ws.onmessage = (msg) => console.log("Update:", msg.data);
+    };
+  </script>
+</body>
+</html>
