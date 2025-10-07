@@ -1,14 +1,14 @@
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Query
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from game_logic import ClueGame
+from state_manager import GameStateManager
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import JSONResponse
-from enums import GameCommands
-from game_manager import GameManager
-from game_state import GameState
-import uuid, os
 
-app = FastAPI(static_directory="frontend")
-manager = GameManager()
+import uuid
+
+app = FastAPI()
+state = GameStateManager()
+app.mount("/", StaticFiles(directory="../frontend", html=True), name="frontend")
 
 app.add_middleware(
     CORSMiddleware, 
@@ -17,43 +17,34 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+@app.get("/")
+def read_root():
+    return {"message"}
+
+@app.post("/start")
+def start_game(): 
+    game_id = str(uuid.uuid4())
+    state.create_game(game_id)
+    return {"game_id": game_id}
+
 @app.post("/join/{game_id}")
-async def join_game(game_id: str, player_id: str = Query(...)):
-    game: GameState = manager.get_or_create_game(game_id)
-    
-    if player_id in game.players:
-        raise HTTPException(status_code=400, detail="Player ID already connected. Try another")
-    
-    response = {
-        "message": f"Player '{player_id}' joined game '{game_id}'",
-        "websocket_url": f"ws/{game_id}/{player_id}",
-        "current_players": list(game.players.keys())
-    }
-    
-    await game.broadcast(response)
-    return response
+def join_game(game_id: str, player_name: str):
+    game = state.get_game(game_id)
+    if not game: 
+        return {"error": "Game not found"}
+    player_id = state.add_player(game_id, player_name)
+    return {"player_id": player_id}
+ 
  
 @app.websocket("/ws/{game_id}/{player_id}")
 async def websocket_endpoint(websocket: WebSocket, game_id: str, player_id: str):
-    game = manager.get_or_create_game(game_id)
     await websocket.accept()
-    game.connect_player(game_id, websocket)
+    state.connect_player(game_id, player_id, websocket)
     try:
         while True:
             data = await websocket.receive_json()
-            cmd = data.get("command")
-            payload = data.get("payload", {})
-            
-            # Conditonally Check each Command
-            if cmd == GameCommands.MOVE:
-               result = game.process_move(player_id, payload)
-            # TODO: More Command handling
-            else:
-                result= {"error": f"Unknown Command: {cmd}"}
-            await game.broadcast(result)
+            result = state.process_move(game_id, player_id, data)
+            await state.broadcast(game_id, result)
     except WebSocketDisconnect:
-       game.disconnect_player(player_id)
-       manager.remove_game_if_empty(game_id)
-
-frontend_dir = os.path.join(os.path.dirname(__file__), "../frontend")
-app.mount("/", StaticFiles(directory="../frontend", html=True), name="frontend")
+       state.disconnect_player(game_id, player_id) 
+            
