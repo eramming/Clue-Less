@@ -8,7 +8,7 @@ import uuid
 
 app = FastAPI()
 state = GameStateManager()
-app.mount("/", StaticFiles(directory="../frontend", html=True), name="frontend")
+
 
 app.add_middleware(
     CORSMiddleware, 
@@ -48,3 +48,4 @@ async def websocket_endpoint(websocket: WebSocket, game_id: str, player_id: str)
     except WebSocketDisconnect:
        state.disconnect_player(game_id, player_id) 
             
+app.mount("/", StaticFiles(directory="../frontend", html=True), name="frontend")
