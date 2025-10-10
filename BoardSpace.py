@@ -6,12 +6,34 @@ from Room import Room
 
 class BoardSpace:
     def __init__(self) -> None:
-        self.room: Union[Room, None] = None
+        pass
+    
+class Passageway(BoardSpace):
+    
+    def __init__(self) -> None:
+        super().__init__()
+        self.player: Player = None
+
+    def set_player(self, p: Player) -> None:
+        self.player = p
+
+    def __str__(self) -> str:
+        p = self.player if self.player else ""
+        return f"----{p}----"
+
+
+class RoomSpace(BoardSpace):
+
+    def __init__(self, room: Room) -> None:
+        super().__init__()
+        self.room: Room = room
         self.players: List[Player] = []
         self.weapon: Union[Weapon, None] = None
 
+    def add_player(self, p: Player) -> None:
+        self.players.append(p)
+
     def __str__(self) -> str:
-        label: str = "passageway" if not self.room else self.room.value
         ppl: str = ",".join(str(p) for p in self.players)
         wpn: str = "n/a" if not self.weapon else self.weapon.value
-        return "r:" + label + " | p:[" + ppl + "] | w:" + wpn + "  "
+        return f"{self.room.value}({ppl})({wpn})"
