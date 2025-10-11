@@ -15,10 +15,10 @@ Run the application using virtual environment.
 
 Option 1:
 
-`pipenv run python CluelessApp.py`
+`pipenv run python GameManager.py`
 
 Option 2:
 
 `pipenv shell`
 
-`python CluelessApp.py`
+`python GameManager.py`
