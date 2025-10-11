@@ -23,20 +23,7 @@ class GameManager:
 
         game.start()
         game.join()
-        
 
-
-    def add_player(self) -> None:
-        raise NotImplementedError()
-    
-    def remove_player(self) -> None:
-        raise NotImplementedError()
-    
-    def destroy_party(self) -> None:
-        raise NotImplementedError()
-    
-    def create_party(self) -> None:
-        raise NotImplementedError()
     
     def lobby(self) -> None:
         t_start: float = time.time()

@@ -31,8 +31,10 @@ class Board:
                 for r in range(self.board_height)] for c in range(self.board_width)]
         self.board: np.ndarray = np.array(brd, dtype=BoardSpace)
 
-        self.p_locs: Dict[str, Tuple] = self._randomize_players(players)
-        self.w_locs: Dict[Weapon, Tuple] = self._randomize_weapons()
+        self.p_locs: Dict[str, Tuple] = {}
+        self.w_locs: Dict[Weapon, Tuple] = {}
+        self._randomize_players(players)
+        self._randomize_weapons()
     
     def _randomize_players(self, players: List[Player]) -> Dict[str, Tuple]:
         hallways: List = [(r, c) for r in range(self.board_height) \
@@ -41,6 +43,8 @@ class Board:
         random.shuffle(hallways)
         for i, p in enumerate(players):
             self.board[hallways[i][0], hallways[i][1]].set_player(p)
+            self.p_locs[p.id] = (hallways[i][0], hallways[i][1])
+        
     
     def _is_hallway(self, r: int, c: int) -> bool:
         r_even = (r % 2) == 0
@@ -57,9 +61,7 @@ class Board:
         random.shuffle(rooms)
         for i, w in enumerate(Weapon):
             self.board[rooms[i][0], rooms[i][1]].weapon = w
-
-    def find_player(self, id: str) -> Tuple[int, int]:
-
+            self.w_locs[w] = (rooms[i][0], rooms[i][1])
 
     def __str__(self) -> str:
         return str(pd.DataFrame(self.board))

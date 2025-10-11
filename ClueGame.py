@@ -1,7 +1,10 @@
 from Board import Board
 from Player import Player
-from typing import List, override, Tuple
+from typing import List, override, Tuple, Union
+from Room import Room
+from Weapon import Weapon
 from Suggestion import Suggestion
+from Action import Action
 from PlayerConn import PlayerConn
 from ConnManager import ConnManager
 from threading import Thread
@@ -15,32 +18,73 @@ class ClueGame(Thread):
         self.conn_manager: ConnManager = ConnManager()
         self.up_next: int = 0
         self.unsolved: bool = True
+        self.solution: Suggestion = self._generate_rand_soln()
+        self._deal_cards()
 
     @override
     def run(self):
         while self.unsolved:
-            self.play_turn()
+            self.play_turn(self.players[self.up_next])
+            up_next = (up_next + 1) % len(self.players)
+        winner = self.players[(up_next-1)%len(self.players)]
+        self.end_game(winner)
 
-    def play_turn(self) -> None:
-        conn: PlayerConn = self.conn_manager.get_by_id(self.players[self.up_next].id)
+    def play_turn(self, player: Player) -> None:
+        if player.is_disqualified:
+            return
+        conn: PlayerConn = self.conn_manager.get_by_id(player.id)
         
         # Send Player X Options:
-        List[Tuple] = self.generate_movement_options()
-        conn.give_options()
+        options: List[Tuple] = self.generate_movement_options(player)
+        conn.give_movement_options(options)
 
         # Receive Player X's Action: movement and suggestion
-        sug: Suggestion = conn.get_player_action()
+        act: Action = conn.get_player_action()
+
+        # Update board
+        self.update_board(player, act.new_loc)
 
         # Evaluate
-        
-        # End game?
-        
+        ev = self.disprove(act.suggestion)
+        conn.send_evidence(ev)
 
         # All players get updated state
-        for pc in self.player_conns:
-            pc.share_updates()
+        self.conn_manager.share_updates([k for k in self.conn_manager.player_conns.keys() if k != player.id],
+                                        act)
+        
+        # Ask player if they'd like to accuse
+        accusation: Suggestion = conn.get_accusation()
+        if self.solution == accusation:
+            self.unsolved = False
+        else:
+            player.set_disqualified()
+
+
+
+    # Generate a random solution
+    def _generate_rand_soln(self) -> Suggestion:
+        raise NotImplementedError()
+    
+    # Assign 3 cards (room, weapon, player) to each player. These cards can't be the soln cards.
+    def _deal_cards(self) -> None:
+        raise NotImplementedError()
 
     # TODO: Generate the valid new position based off the player's current position.
-    def generate_movement_options(self, loc: Tuple[int, int]) -> List[Tuple]:
+    def generate_movement_options(self, player: Player) -> List[Tuple]:
+        raise NotImplementedError()
+    
+    # TODO: Update the board with the player's new location.
+    def update_board(self, player: Player, new_loc: Tuple[int, int]) -> None:
+        raise NotImplementedError()
+    
+    # TODO: Starting with the cards in the hand of the player to the "left"
+    # of this player, show a Room, Weapon, or Player that is held.
+    # This essentially disproves the suggestion since the card cannot be in
+    # the "solution" pile.
+    def disprove(sug: Suggestion) -> Union[Room, Weapon, Player, None]:
+        raise NotImplementedError()
+    
+    # TODO: End game. Tell players who won, and what the solution was.
+    def end_game(self, winner: Player) -> None:
         raise NotImplementedError()
 
