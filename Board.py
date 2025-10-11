@@ -1,54 +1,64 @@
 import numpy as np
 from Room import Room
-from BoardSpace import BoardSpace
+from BoardSpace import BoardSpace, RoomSpace, Passageway
+from Player import Player
+from Weapon import Weapon
 from typing import Tuple, List
+import pandas as pd
+import random
 
 ROOMS_HEIGHT: int = 3
 ROOMS_WIDTH: int = 3
 HALLWAY_LENGTH: int = 1
 ROOM_LOCS: dict = {
-    Room.BALLROOM: (4, 2),
-    Room.BILLIARD_ROOM: (2, 2),
-    Room.CONSERVATORY: (4, 0),
-    Room.DINING_ROOM: (2, 4),
-    Room.HALL: (0, 2),
-    Room.KITCHEN: (4, 4),
-    Room.LIBRARY: (2, 0),
-    Room.LOUNGE: (0, 4),
-    Room.STUDY: (0, 0)
+    (4, 2): Room.BALLROOM,
+    (2, 2): Room.BILLIARD_ROOM,
+    (4, 0): Room.CONSERVATORY,
+    (2, 4): Room.DINING_ROOM,
+    (0, 2): Room.HALL,
+    (4, 4): Room.KITCHEN,
+    (2, 0): Room.LIBRARY,
+    (0, 4): Room.LOUNGE,
+    (0, 0): Room.STUDY
 }
-DEADSPOTS: List = [(1,1), (1, 3), (3, 1), (3, 3)]
 
 class Board:
-    def __init__(self, player_count: int) -> None:
-        board_width: int = ROOMS_WIDTH + (ROOMS_WIDTH-1)*HALLWAY_LENGTH
-        board_height: int = ROOMS_HEIGHT + (ROOMS_HEIGHT-1)*HALLWAY_LENGTH
-        self.board: np.ndarray = np.array([[BoardSpace() for _ in range(board_width)] for _ in range(board_height)],
-                                          dtype=BoardSpace)
-        self._remove_invalid_spaces()
-        self._assign_rooms()
-        print(self)
-        self._randomize_tokens(player_count)
+    def __init__(self, players: List[Player]) -> None:
+        self.board_width: int = ROOMS_WIDTH + (ROOMS_WIDTH-1)*HALLWAY_LENGTH
+        self.board_height: int = ROOMS_HEIGHT + (ROOMS_HEIGHT-1)*HALLWAY_LENGTH
+        brd = [[RoomSpace(ROOM_LOCS[(r,c)]) if self._is_room(r, c) else Passageway() \
+                if self._is_hallway(r, c) else None \
+                for r in range(self.board_height)] for c in range(self.board_width)]
+        self.board: np.ndarray = np.array(brd, dtype=BoardSpace)
+        self._randomize_tokens(players)
 
-    def _remove_invalid_spaces(self) -> None:
-        for d in DEADSPOTS:
-            self.board[d[0], d[1]] = None
-
-    def _assign_rooms(self) -> None:
-        for room in Room:
-            loc: Tuple[int, int] = ROOM_LOCS[room]
-            self.board[loc[0], loc[1]].room = room
-
-    def _randomize_tokens(self, player_count: int) -> None:
-        self._randomize_players()
+    def _randomize_tokens(self, players: List[Player]) -> None:
+        self._randomize_players(players)
         self._randomize_weapons()
     
-    def _randomize_players(self) -> None:
-        raise NotImplementedError()
+    def _randomize_players(self, players: List[Player]) -> None:
+        hallways: List = [(r, c) for r in range(self.board_height) \
+                          for c in range(self.board_width) \
+                            if self._is_hallway(r, c)]
+        random.shuffle(hallways)
+        for i, p in enumerate(players):
+            self.board[hallways[i][0], hallways[i][1]].set_player(p)
+    
+    def _is_hallway(self, r: int, c: int) -> bool:
+        r_even = (r % 2) == 0
+        c_even =  (c % 2) == 0
+        return (r_even and not c_even) or (not r_even and c_even)
+    
+    def _is_room(self, r: int, c: int) -> bool:
+        return ((r % 2) == 0) and ((c % 2) == 0)
     
     def _randomize_weapons(self) -> None:
-        raise NotImplementedError()
+        rooms: List = [(r, c) for r in range(self.board_height) \
+                    for c in range(self.board_width) \
+                    if self._is_room(r, c)]
+        random.shuffle(rooms)
+        for i, w in enumerate(Weapon):
+            self.board[rooms[i][0], rooms[i][1]].weapon = w
 
     def __str__(self) -> str:
-        formatter = {"object": lambda x: str(x)}
-        return np.array2string(self.board, formatter=formatter)
+        return str(pd.DataFrame(self.board))
