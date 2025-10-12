@@ -17,3 +17,11 @@ class Player:
 
     def __str__(self) -> str:
         return self.name
+    
+    def __eq__(self, other) -> bool:
+        if not isinstance(other, Player):
+            return False
+        return self.id == other.id
+
+    def __hash__(self):
+        return hash(self.id)

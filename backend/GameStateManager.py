@@ -1,10 +1,11 @@
-from typing import Dict
-from game_logic import ClueGame
+from typing import Dict, List
+from ClueGame import ClueGame
+from Player import Player
 
 class GameStateManager:
     def __init__(self):
         self.games: Dict[str, ClueGame] = {}
-        self.connections: Dict[str, Dict[str, object]] = {}
+        self.connections: Dict[str, Dict[Player, object]] = {}
 
     def create_game(self, game_id: str):
         self.games[game_id] = ClueGame()
@@ -13,10 +14,14 @@ class GameStateManager:
     def get_game(self, game_id: str):
         return self.games.get(game_id)
 
-    def add_player(self, game_id: str, name: str):
+    def add_player(self, game_id: str, name: str) -> str:
         game = self.get_game(game_id)
-        player_id = game.add_player(name)
-        return player_id
+        p = Player(name)
+        game.add_player(p)
+        return p.id
+    
+    def get_players(self, game_id: str) -> List[Player]:
+        return self.games[game_id].players
 
     def connect_player(self, game_id: str, player_id: str, websocket):
         self.connections[game_id][player_id] = websocket
@@ -31,5 +36,6 @@ class GameStateManager:
             await ws.send_json(message)
 
     def process_move(self, game_id: str, player_id: str, data: dict):
-        game = self.get_game(game_id)
-        return game.make_move(player_id, data)
+        # game = self.get_game(game_id)
+        # return game.make_move(player_id, data)
+        raise NotImplementedError()

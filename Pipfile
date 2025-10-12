@@ -7,6 +7,8 @@ name = "pypi"
 numpy = "*"
 pandas = "*"
 fastapi = "*"
+websockets = "*"
+uvicorn = {extras = ["standard"], version = "*"}
 
 [dev-packages]
 

@@ -8,21 +8,31 @@ from Action import Action
 from PlayerConn import PlayerConn
 from ConnManager import ConnManager
 from threading import Thread
+from logging import Logger, getLogger
+
+LOG: Logger = getLogger(__name__)
 
 
 class ClueGame(Thread):
 
-    def __init__(self, players: List[Player]) -> None:
-        self.board: Board = Board(players)
+    def __init__(self, players: List[Player] = []) -> None:
+        self.board: Board = None
         self.players: List[Player] = players
         self.conn_manager: ConnManager = ConnManager()
         self.up_next: int = 0
         self.unsolved: bool = True
-        self.solution: Suggestion = self._generate_rand_soln()
-        self._deal_cards()
+        self.solution: Suggestion = None
+
+    def add_player(self, p: Player) -> None:
+        # TODO: Either move this method to a different class, or check if the game is active.
+        self.players.append(p)
+        LOG.info(f"Added player {p.name}. Player count = {len(self.players)}")
 
     @override
     def run(self):
+        self.board = Board(self.players)
+        self.solution = self._generate_rand_soln()
+        self._deal_cards()
         while self.unsolved:
             self.play_turn(self.players[self.up_next])
             up_next = (up_next + 1) % len(self.players)
