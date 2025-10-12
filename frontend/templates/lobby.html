@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html>
+    <head>
+        <title>Game Lobby</title>
+    </head>
+    <body>
+        <h1>Game Lobby: {{ game_id }}</h1>
+        <h2 id="player-list-hdr">Players:</h2>
+        <ul aria-labelledby="player-list" id="players-list">{{ players_list }}</ul>
+        <!-- <button onclick="start_game()">Start Game</button> -->
+    </body>
+    <!-- <script>
+        function start_game() {
+            try {
+                const path = '/game/' + game_id + '/start'
+                const response = await fetch(path, {
+                    method: 'POST'
+                });
+                if (!response.ok) {
+                    console.error('Join failed:', await response.text());
+                    return;
+                }
+                const data = await response.json();
+                console.log('Response:', data);
+
+                // Go To /gameLobby/game_id
+                window.location.href = '/ws/game/' + game_id;
+            } catch (error) {
+                console.error('Error:', error);
+            }
+        }
+    </script> -->
+</html>

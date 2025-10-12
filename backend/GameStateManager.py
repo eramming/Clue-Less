@@ -1,14 +1,16 @@
 from typing import Dict, List
+from LiveClueGame import LiveClueGame
 from ClueGame import ClueGame
 from Player import Player
+from fastapi import WebSocket
 
 class GameStateManager:
     def __init__(self):
         self.games: Dict[str, ClueGame] = {}
-        self.connections: Dict[str, Dict[Player, object]] = {}
+        self.connections: Dict[str, Dict[Player, WebSocket]] = {}
 
     def create_game(self, game_id: str):
-        self.games[game_id] = ClueGame()
+        self.games[game_id] = LiveClueGame()
         self.connections[game_id] = {}
 
     def get_game(self, game_id: str):
@@ -22,6 +24,9 @@ class GameStateManager:
     
     def get_players(self, game_id: str) -> List[Player]:
         return self.games[game_id].players
+    
+    def start(self, game_id: str) -> None:
+        self.get_game(game_id).start()
 
     def connect_player(self, game_id: str, player_id: str, websocket):
         self.connections[game_id][player_id] = websocket

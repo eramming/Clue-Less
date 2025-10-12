@@ -1,5 +1,5 @@
 from Player import Player
-from ClueGame import ClueGame
+from LiveClueGame import LiveClueGame
 from ConnManager import ConnManager
 import argparse
 from argparse import Namespace, ArgumentParser
@@ -18,7 +18,7 @@ class GameManager:
     def start_game(self) -> None:
         players: List[Player] = [Player("red"), Player("blue"), Player("purple"),
                                  Player("green"), Player("white"), Player("orange")]
-        game = ClueGame(players)
+        game = LiveClueGame(players)
         print(game.board)
 
         game.start()
