@@ -11,7 +11,8 @@ LOG: Logger = getLogger(__name__)
 
 
 class StubbedClueGame(ClueGame):
-    
+    '''A lightweight version of the game for initial testing.'''
+        
     def __init__(self) -> None:
         self.board: Board = None
         self.players: List[Player] = []
@@ -40,6 +41,8 @@ class StubbedClueGame(ClueGame):
         self.end_game(winner)
 
     def play_turn(self, player: Player) -> None:
+        # TODO: Figure out how I want to make a very lightweight turn
+        # 
         conn: PlayerConn = self.conn_manager.get_by_id(player.id)
         
         # Send Player X Options:
