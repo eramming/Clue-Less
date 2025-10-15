@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+<!-- <!DOCTYPE html>
 <html>
     <head>
         <title>Landing Page</title>
@@ -66,5 +66,227 @@
                 joinGameEnterLobby(partyId, playerName);
             });
         </script>
-    </body>
+    </body> -->
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Clue-Less Game</title>
+  <style>
+    body {
+      font-family: "Segoe UI", sans-serif;
+      background: #1b1b1b;
+      color: #f3f3f3;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      margin: 0;
+      padding: 20px;
+    }
+
+    h1 {
+      color: #f0d90a;
+      margin-bottom: 10px;
+    }
+
+    #controls {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 20px;
+    }
+
+    input {
+      padding: 8px;
+      border-radius: 6px;
+      border: none;
+      width: 150px;
+    }
+
+    button {
+      padding: 8px 16px;
+      background-color: #444;
+      color: white;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: 0.2s;
+    }
+
+    button:hover {
+      background-color: #666;
+    }
+
+    #status {
+      margin-top: 10px;
+      font-size: 14px;
+      color: #aaa;
+    }
+
+    #board {
+      display: grid;
+      grid-template-columns: repeat(5, 100px);
+      grid-template-rows: repeat(5, 100px);
+      gap: 4px;
+      margin-top: 20px;
+    }
+
+    .cell {
+      background-color: #292929;
+      border: 1px solid #444;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 14px;
+      border-radius: 6px;
+    }
+
+    .player {
+      background-color: #f0d90a;
+      color: #1b1b1b;
+      padding: 2px 5px;
+      border-radius: 4px;
+      font-weight: bold;
+    }
+
+    #log {
+      width: 520px;
+      height: 150px;
+      background-color: #111;
+      border-radius: 6px;
+      margin-top: 20px;
+      overflow-y: auto;
+      padding: 10px;
+      font-size: 14px;
+      border: 1px solid #333;
+    }
+
+    #gameArea {
+      display: none;
+      flex-direction: column;
+      align-items: center;
+    }
+  </style>
+</head>
+<body>
+  <h1>Clue-Less Online</h1>
+
+  <div id="controls">
+    <input id="gameId" placeholder="Game ID" />
+    <input id="playerId" placeholder="Player Name" />
+    <button id="joinBtn">Join</button>
+    <button id="startBtn" disabled>Start Game</button>
+  </div>
+
+  <div id="status">Not connected</div>
+
+  <div id="gameArea">
+    <div id="board"></div>
+    <div id="log"></div>
+  </div>
+
+  <script type="module">
+    import { GameCommand } from "./commands.js";
+
+    const gameIdInput = document.getElementById("gameId");
+    const playerIdInput = document.getElementById("playerId");
+    const joinBtn = document.getElementById("joinBtn");
+    const startBtn = document.getElementById("startBtn");
+    const logDiv = document.getElementById("log");
+    const status = document.getElementById("status");
+    const boardDiv = document.getElementById("board");
+    const gameArea = document.getElementById("gameArea");
+
+    let ws = null;
+    let playerId = null;
+    let gameId = null;
+
+    const rooms = [
+      "Kitchen", "Ballroom", "Conservatory", "Dining", "Library",
+      "Study", "Lounge", "Hall", "Billiard", "Cellar",
+      "Garage", "Porch", "Garden", "Atrium", "Closet",
+      "Basement", "Attic", "Office", "Foyer", "Gallery",
+      "Pantry", "Bedroom", "Nursery", "Sunroom", "Parlor"
+    ];
+
+    function renderBoard() {
+      boardDiv.innerHTML = "";
+      for (const name of rooms) {
+        const cell = document.createElement("div");
+        cell.className = "cell";
+        cell.textContent = name;
+        boardDiv.appendChild(cell);
+      }
+    }
+
+    function log(message) {
+      const p = document.createElement("div");
+      p.textContent = message;
+      logDiv.appendChild(p);
+      logDiv.scrollTop = logDiv.scrollHeight;
+    }
+
+    async function joinGame() {
+      playerId = playerIdInput.value.trim();
+      gameId = gameIdInput.value.trim();
+      if (!playerId || !gameId) {
+        alert("Enter both Game ID and Player Name.");
+        return;
+      }
+
+      log(`Joining game ${gameId} as ${playerId}...`);
+
+      const res = await fetch(`/join/${gameId}?player_id=${playerId}`, { method: "POST" });
+
+      if (!res.ok) {
+        const err = await res.json();
+        log(`❌ Failed: ${err.detail}`);
+        return;
+      }
+
+      const data = await res.json();
+      log(`✅ ${data.message}`);
+      startBtn.disabled = false;
+
+      ws = new WebSocket(`ws://${location.host}/ws/${gameId}/${playerId}`);
+
+      ws.onopen = () => {
+        status.textContent = `Connected to game ${gameId}`;
+        log("WebSocket connected.");
+
+        // Now show game area and render board
+        gameArea.style.display = "flex";
+        renderBoard();
+      };
+
+      ws.onmessage = (event) => {
+        const msg = JSON.parse(event.data);
+        log(`📨 ${JSON.stringify(msg)}`);
+      };
+
+      ws.onclose = () => {
+        status.textContent = "Disconnected";
+        log("🔌 WebSocket closed.");
+        gameArea.style.display = "none";
+      };
+    }
+
+    joinBtn.onclick = joinGame;
+
+    startBtn.onclick = () => {
+      if (!ws || ws.readyState !== WebSocket.OPEN) {
+        log("⚠️ You must join before starting the game.");
+        return;
+      }
+
+      ws.send(
+        JSON.stringify({
+          command: GameCommand.CHAT,
+          payload: { text: `${playerId} started the game!` },
+        })
+      );
+
+      log("🎲 Game started!");
+    };
+  </script>
+</body>
 </html>

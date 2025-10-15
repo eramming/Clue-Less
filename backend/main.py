@@ -1,7 +1,7 @@
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, FileResponse
-from GameStateManager import GameStateManager
+from backend.AppManager import AppManager
 from fastapi.staticfiles import StaticFiles
 from jinja2 import Environment, FileSystemLoader
 from typing import List
@@ -11,6 +11,7 @@ import html
 from logging import Logger, getLogger, INFO, basicConfig
 import uuid
 
+
 basicConfig(
     level=INFO,  # root level
 )
@@ -18,7 +19,7 @@ LOG: Logger = getLogger(__name__)
 LOG.setLevel(INFO)
 
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
-state: GameStateManager = GameStateManager()
+state: AppManager = AppManager()
 app = FastAPI()
 app.add_middleware(
     CORSMiddleware, 
@@ -27,6 +28,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 jinja_env = Environment(loader=FileSystemLoader(FRONTEND_DIR / "templates"))
+app.mount("/", StaticFiles(directory="../frontend", html=True), name="frontend")
 
 
 @app.get("/")
@@ -81,5 +83,3 @@ async def websocket_endpoint(websocket: WebSocket, game_id: str, player_id: str)
             await state.broadcast(game_id, result)
     except WebSocketDisconnect:
        state.disconnect_player(game_id, player_id) 
-            
-app.mount("/", StaticFiles(directory="../frontend", html=True), name="frontend")

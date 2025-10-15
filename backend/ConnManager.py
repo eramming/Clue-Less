@@ -1,20 +1,65 @@
-from PlayerConn import PlayerConn
-from typing import Dict, List
 from Action import Action
+from fastapi import WebSocket
+from Suggestion import Suggestion
+from typing import List, Tuple, Union, Dict
+from Room import Room
+from Weapon import Weapon
+from Player import Player
 
 
 class ConnManager:
 
     def __init__(self) -> None:
-        self.player_conns: Dict[str, PlayerConn] = {}
+        self.player_conns: Dict[str, WebSocket] = {}
 
     # TODO: Returns the number of players in the lobby that are ready to start
     def num_ready(self) -> int:
         raise NotImplementedError()
     
-    def get_by_id(self, id: str) -> PlayerConn:
+    def get_by_id(self, id: str) -> WebSocket:
         return self.player_conns[id]
+
+    def connect_player(self, player_id: str, websocket: WebSocket) -> None:
+        self.player_conns[player_id] = websocket
+
+    def disconnect_player(self, player_id: str) -> None:
+        # TODO: add logic to display notice to disonnected player, if forced
+        self.player_conns.pop(player_id, None)
+
+    # -----------Broadcast--------------
+    async def broadcast(self, message: dict):
+        # TODO more logic here to log which players were not able to get the broadcast
+        for ws in list(self.player_conns.values()):
+            try:
+                await ws.send_json(message)
+            except Exception:
+                pass
     
-    def share_updates(self, ids: List[str], action: Action) -> None:
-        for id in ids:
-            self.player_conns[id].share_updates(action)
+    # ----------Multicast----------
+    def share_updates_with_others(self, originating_id: str, action: Action) -> None:
+        for id, conn in list(self.player_conns.items()):
+            if id != originating_id:
+                conn.send_json(action)
+
+    
+    # ----------Unicast----------
+    # TODO: Returns the movement and suggestion of the player
+    def get_player_action(self) -> Action:
+        raise NotImplementedError()
+    
+    def give_movement_options(self, options: List[Tuple]) -> None:
+        raise NotImplementedError()
+    
+    def send_evidence(self, ev: Union[Room, Weapon, Player, None]) -> None:
+        raise NotImplementedError()
+    
+    def get_accusation(self) -> Suggestion:
+        raise NotImplementedError()
+    
+    # Leave an active game.
+    def quit(self) -> None:
+        raise NotImplementedError()
+    
+    # Leave a party
+    def leave_party(self) -> None:
+        raise NotImplementedError()

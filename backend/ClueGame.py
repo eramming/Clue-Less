@@ -1,9 +1,13 @@
 from abc import ABC, abstractmethod
 from threading import Thread
 from Player import Player
+from typing import List
 
 
 class ClueGame(ABC, Thread):
+
+    def __init__(self, game_id: str):
+        self.game_id: str = game_id
 
     @abstractmethod
     def add_player(self, p: Player) -> None:
@@ -11,4 +15,8 @@ class ClueGame(ABC, Thread):
 
     @abstractmethod
     def play_turn(self, player: Player) -> None:
+        pass
+
+    @abstractmethod
+    def get_players(self) -> List[Player]:
         pass

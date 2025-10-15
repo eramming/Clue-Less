@@ -6,8 +6,8 @@ from Room import Room
 from Weapon import Weapon
 from Suggestion import Suggestion
 from Action import Action
-from PlayerConn import PlayerConn
 from ConnManager import ConnManager
+from uuid import uuid4
 from logging import Logger, getLogger
 
 LOG: Logger = getLogger(__name__)
@@ -15,9 +15,10 @@ LOG: Logger = getLogger(__name__)
 
 class LiveClueGame(ClueGame):
 
-    def __init__(self, players: List[Player] = []) -> None:
+    def __init__(self, game_id: str) -> None:
+        super().__init__(game_id)
         self.board: Board = None
-        self.players: List[Player] = players
+        self.players: List[Player] = []
         self.conn_manager: ConnManager = ConnManager()
         self.up_next: int = 0
         self.unsolved: bool = True
@@ -29,6 +30,10 @@ class LiveClueGame(ClueGame):
         self.players.append(p)
         LOG.info(f"Added player {p.name}. Player count = {len(self.players)}")
 
+    @override
+    def get_players(self) -> List[Player]:
+        return self.players
+    
     @override
     def run(self):
         self.board = Board(self.players)
@@ -61,8 +66,7 @@ class LiveClueGame(ClueGame):
         conn.send_evidence(ev)
 
         # All players get updated state
-        self.conn_manager.share_updates([k for k in self.conn_manager.player_conns.keys() if k != player.id],
-                                        act)
+        self.conn_manager.share_updates_with_others(player.id, act)
         
         # Ask player if they'd like to accuse
         accusation: Suggestion = conn.get_accusation()

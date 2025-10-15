@@ -5,6 +5,7 @@ from Board import Board
 from Room import Room
 from Weapon import Weapon
 from Suggestion import Suggestion
+from ConnManager import ConnManager
 from logging import Logger, getLogger
 
 LOG: Logger = getLogger(__name__)
@@ -13,10 +14,11 @@ LOG: Logger = getLogger(__name__)
 class StubbedClueGame(ClueGame):
     '''A lightweight version of the game for initial testing.'''
         
-    def __init__(self) -> None:
+    def __init__(self, game_id: str) -> None:
+        super().__init__(game_id)
         self.board: Board = None
         self.players: List[Player] = []
-        # self.conn_manager: ConnManager = ConnManager()
+        self.conn_manager: ConnManager = ConnManager()
         self.up_next: int = 0
         self.unsolved: bool = True
         self.solution: Suggestion = None
@@ -26,6 +28,10 @@ class StubbedClueGame(ClueGame):
         # TODO: Either move this method to a different class, or check if the game is active.
         self.players.append(p)
         LOG.info(f"Added player {p.name}. Player count = {len(self.players)}")
+
+    @override
+    def get_players(self) -> List[Player]:
+        return self.players
 
     
     @override
