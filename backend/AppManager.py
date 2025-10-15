@@ -1,4 +1,5 @@
 from typing import Dict, List
+from fastapi import WebSocket
 from LiveClueGame import LiveClueGame
 from StubbedClueGame import StubbedClueGame
 from ClueGame import ClueGame
@@ -19,6 +20,12 @@ class AppManager:
         p = Player(name)
         game.add_player(p)
         return p.id
+    
+    def connect_player(self, game_id: str, player_id: str, ws: WebSocket) -> None:
+        game = self.get_game(game_id)
+        if not game:
+            return
+        game.connect_player(player_id, ws)
     
     def get_players(self, game_id: str) -> List[Player]:
         return self.games[game_id].get_players()

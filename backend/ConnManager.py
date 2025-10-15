@@ -19,8 +19,8 @@ class ConnManager:
     def get_by_id(self, id: str) -> WebSocket:
         return self.player_conns[id]
 
-    def connect_player(self, player_id: str, websocket: WebSocket) -> None:
-        self.player_conns[player_id] = websocket
+    def connect_player(self, p_id: str, websocket: WebSocket) -> None:
+        self.player_conns[p_id] = websocket
 
     def disconnect_player(self, player_id: str) -> None:
         # TODO: add logic to display notice to disonnected player, if forced

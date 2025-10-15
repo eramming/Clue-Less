@@ -1,7 +1,7 @@
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, FileResponse
-from backend.AppManager import AppManager
+from AppManager import AppManager
 from fastapi.staticfiles import StaticFiles
 from jinja2 import Environment, FileSystemLoader
 from typing import List
@@ -28,7 +28,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 jinja_env = Environment(loader=FileSystemLoader(FRONTEND_DIR / "templates"))
-app.mount("/", StaticFiles(directory="../frontend", html=True), name="frontend")
+app.mount("/static", StaticFiles(directory="../frontend", html=True), name="frontend")
 
 
 @app.get("/")
@@ -48,6 +48,7 @@ def start_game(game_id: str):
 
 @app.post("/game/{game_id}/join")
 def join_game(game_id: str, player_name: str):
+    LOG.info(f"GameId: {game_id}, PlayerName: {player_name}")
     game = state.get_game(game_id)
     if not game: 
         return {"error": "Game not found"}

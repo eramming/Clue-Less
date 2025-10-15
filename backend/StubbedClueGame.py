@@ -6,6 +6,7 @@ from Room import Room
 from Weapon import Weapon
 from Suggestion import Suggestion
 from ConnManager import ConnManager
+from fastapi import WebSocket
 from logging import Logger, getLogger
 
 LOG: Logger = getLogger(__name__)
@@ -28,6 +29,12 @@ class StubbedClueGame(ClueGame):
         # TODO: Either move this method to a different class, or check if the game is active.
         self.players.append(p)
         LOG.info(f"Added player {p.name}. Player count = {len(self.players)}")
+
+    @override
+    def connect_player(self, p_id: str, ws: WebSocket) -> None:
+        # TODO: Might want some guards against connecting mid-game.
+        self.conn_manager.connect_player(p_id, ws)
+        LOG.info(f"Connected player {p_id}")
 
     @override
     def get_players(self) -> List[Player]:

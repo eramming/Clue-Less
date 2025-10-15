@@ -1,6 +1,7 @@
 from abc import ABC, abstractmethod
 from threading import Thread
 from Player import Player
+from fastapi import WebSocket
 from typing import List
 
 
@@ -11,6 +12,10 @@ class ClueGame(ABC, Thread):
 
     @abstractmethod
     def add_player(self, p: Player) -> None:
+        pass
+
+    @abstractmethod
+    def connect_player(self, p_id: str, ws: WebSocket) -> None:
         pass
 
     @abstractmethod
