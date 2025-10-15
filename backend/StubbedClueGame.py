@@ -49,36 +49,41 @@ class StubbedClueGame(ClueGame):
         self.board = Board(self.players)
         while self.unsolved:
             self.play_turn(self.players[self.up_next])
-            up_next = (up_next + 1) % len(self.players)
-        winner = self.players[(up_next-1)%len(self.players)]
+            self.up_next = (self.up_next + 1) % len(self.players)
+        winner = self.players[(self.up_next-1)%len(self.players)]
         self.end_game(winner)
 
     def play_turn(self, player: Player) -> None:
         # TODO: Figure out how I want to make a very lightweight turn
-        # 
-        conn: PlayerConn = self.conn_manager.get_by_id(player.id)
+        # Pasted below is LiveClueGame's (slightly outdated) implementation
+
+
+        # conn: PlayerConn = self.conn_manager.get_by_id(player.id)
         
-        # Send Player X Options:
-        options: List[Tuple] = self.generate_movement_options(player)
-        conn.give_movement_options(options)
+        # # Send Player X Options:
+        # options: List[Tuple] = self.generate_movement_options(player)
+        # conn.give_movement_options(options)
 
-        # Receive Player X's Action: movement and suggestion
-        act: Action = conn.get_player_action()
+        # # Receive Player X's Action: movement and suggestion
+        # act: Action = conn.get_player_action()
 
-        # Update board
-        self.update_board(player, act.new_loc)
+        # # Update board
+        # self.update_board(player, act.new_loc)
 
-        # Evaluate
-        ev = self.disprove(act.suggestion)
-        conn.send_evidence(ev)
+        # # Evaluate
+        # ev = self.disprove(act.suggestion)
+        # conn.send_evidence(ev)
 
-        # All players get updated state
-        self.conn_manager.share_updates([k for k in self.conn_manager.player_conns.keys() if k != player.id],
-                                        act)
+        # # All players get updated state
+        # self.conn_manager.share_updates([k for k in self.conn_manager.player_conns.keys() if k != player.id],
+        #                                 act)
         
-        # Ask player if they'd like to accuse
-        accusation: Suggestion = conn.get_accusation()
-        if self.solution == accusation:
-            self.unsolved = False
-        else:
-            player.set_disqualified()
+        # # Ask player if they'd like to accuse
+        # accusation: Suggestion = conn.get_accusation()
+        # if self.solution == accusation:
+        #     self.unsolved = False
+        # else:
+        #     player.set_disqualified()
+
+    def end_game(self) -> None:
+        raise NotImplementedError()
