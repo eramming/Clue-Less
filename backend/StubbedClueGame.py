@@ -84,6 +84,7 @@ class StubbedClueGame(ClueGame):
         #     self.unsolved = False
         # else:
         #     player.set_disqualified()
+        pass
 
     def end_game(self) -> None:
         raise NotImplementedError()
