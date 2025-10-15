@@ -44,22 +44,22 @@ class ConnManager:
     
     # ----------Unicast----------
     # TODO: Returns the movement and suggestion of the player
-    def get_player_action(self) -> Action:
+    def get_player_action(self, p_id: str) -> Action:
         raise NotImplementedError()
     
-    def give_movement_options(self, options: List[Tuple]) -> None:
+    def give_movement_options(self, p_id: str, options: List[Tuple]) -> None:
         raise NotImplementedError()
     
-    def send_evidence(self, ev: Union[Room, Weapon, Player, None]) -> None:
+    def send_evidence(self, p_id: str, ev: Union[Room, Weapon, Player, None]) -> None:
         raise NotImplementedError()
     
-    def get_accusation(self) -> Suggestion:
+    def get_accusation(self, p_id: str) -> Suggestion:
         raise NotImplementedError()
     
     # Leave an active game.
-    def quit(self) -> None:
+    def quit(self, p_id: str) -> None:
         raise NotImplementedError()
     
     # Leave a party
-    def leave_party(self) -> None:
+    def leave_party(self, p_id: str) -> None:
         raise NotImplementedError()

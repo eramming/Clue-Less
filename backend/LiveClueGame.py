@@ -47,35 +47,35 @@ class LiveClueGame(ClueGame):
         self._deal_cards()
         while self.unsolved:
             self.play_turn(self.players[self.up_next])
-            up_next = (up_next + 1) % len(self.players)
-        winner = self.players[(up_next-1)%len(self.players)]
+            self.up_next = (self.up_next + 1) % len(self.players)
+        winner = self.players[(self.up_next-1)%len(self.players)]
         self.end_game(winner)
 
     @override
     def play_turn(self, player: Player) -> None:
         if player.is_disqualified:
             return
-        conn: PlayerConn = self.conn_manager.get_by_id(player.id)
+        # conn: PlayerConn = self.conn_manager.get_by_id(player.id)
         
         # Send Player X Options:
         options: List[Tuple] = self.generate_movement_options(player)
-        conn.give_movement_options(options)
+        self.conn_manager.give_movement_options(player.id, options)
 
         # Receive Player X's Action: movement and suggestion
-        act: Action = conn.get_player_action()
+        act: Action = self.conn_manager.get_player_action(player.id)
 
         # Update board
         self.update_board(player, act.new_loc)
 
         # Evaluate
         ev = self.disprove(act.suggestion)
-        conn.send_evidence(ev)
+        self.conn_manager.send_evidence(player.id, ev)
 
         # All players get updated state
         self.conn_manager.share_updates_with_others(player.id, act)
         
         # Ask player if they'd like to accuse
-        accusation: Suggestion = conn.get_accusation()
+        accusation: Suggestion = self.conn_manager.get_accusation(player.id)
         if self.solution == accusation:
             self.unsolved = False
         else:

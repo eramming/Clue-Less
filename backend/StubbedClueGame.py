@@ -49,12 +49,15 @@ class StubbedClueGame(ClueGame):
         self.board = Board(self.players)
         while self.unsolved:
             self.play_turn(self.players[self.up_next])
-            up_next = (up_next + 1) % len(self.players)
-        winner = self.players[(up_next-1)%len(self.players)]
+            self.up_next = (self.up_next + 1) % len(self.players)
+        winner = self.players[(self.up_next-1)%len(self.players)]
         self.end_game(winner)
 
     def play_turn(self, player: Player) -> None:
         # TODO: Figure out how I want to make a very lightweight turn
         # for the initial skeletal gameplay.
         # For inspiration, look to LiveClueGame.py for a more complete implementation.
+        raise NotImplementedError()
+    
+    def end_game(self) -> None:
         raise NotImplementedError()
