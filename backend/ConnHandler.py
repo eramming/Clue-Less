@@ -1,6 +1,10 @@
-from fastapi import WebSocket, WebSocketDisconnect
+from fastapi import WebSocket, WebSocketDisconnect, WebSocketException
 from queue import Queue
 from collections.abc import Callable
+from logging import Logger, getLogger, INFO
+
+LOG: Logger = getLogger(__name__)
+LOG.setLevel(INFO)
 
 
 class ConnHandler:
@@ -25,5 +29,11 @@ class ConnHandler:
         try:
             await self.ws.send_json(payload)
         except WebSocketDisconnect:
-            self.on_disconnect(self.p_id) 
+            self.on_disconnect(self.p_id)
+
+    async def close(self) -> None:
+        try:
+            await self.ws.close()
+        except WebSocketException as e:
+            LOG.error(f"WebSocket closed with exception: {e}")
     

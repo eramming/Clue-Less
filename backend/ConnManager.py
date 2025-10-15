@@ -28,7 +28,8 @@ class ConnManager:
 
     def disconnect_player(self, player_id: str) -> None:
         # TODO: add logic to display notice to disonnected player, if forced
-        self.player_conns.pop(player_id, None)
+        conn = self.player_conns.pop(player_id, None)
+        conn.close()
 
     # -----------Broadcast--------------
     async def broadcast(self, message: dict):
