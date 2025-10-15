@@ -11,14 +11,12 @@ Install needed packages using `pipenv` tool.
 
 `pipenv install`
 
-Run the application using virtual environment.
-
-Option 1:
-
-`pipenv run python GameManager.py`
-
-Option 2:
+Enter your virtual environment.
 
 `pipenv shell`
 
-`python GameManager.py`
+Launch the server. It auto-restarts when you make changes.
+
+`cd ./backend`
+
+`uvicorn main:app --reload`
