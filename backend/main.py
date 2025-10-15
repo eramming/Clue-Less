@@ -43,7 +43,6 @@ def start_game(game_id: str):
 
 @app.post("/game/{game_id}/join")
 def join_game(game_id: str, player_name: str):
-    LOG.info(f"GameId: {game_id}, PlayerName: {player_name}")
     game = state.get_game(game_id)
     if not game: 
         return {"error": "Game not found"}
@@ -55,10 +54,3 @@ def join_game(game_id: str, player_name: str):
 async def websocket_endpoint(websocket: WebSocket, game_id: str, player_id: str):
     await websocket.accept()
     state.connect_player(game_id, player_id, websocket)
-    try:
-        while True:
-            data = await websocket.receive_json()
-            result = state.process_move(game_id, player_id, data)
-            await state.broadcast(game_id, result)
-    except WebSocketDisconnect:
-       state.disconnect_player(game_id, player_id) 
