@@ -9,7 +9,6 @@ pandas = "*"
 fastapi = "*"
 websockets = "*"
 uvicorn = {extras = ["standard"], version = "*"}
-jinja2 = "*"
 
 [dev-packages]
 

@@ -1,13 +1,9 @@
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, FileResponse
+from fastapi.responses import FileResponse
 from AppManager import AppManager
 from fastapi.staticfiles import StaticFiles
-from jinja2 import Environment, FileSystemLoader
-from typing import List
-from Player import Player
 from pathlib import Path
-import html
 from logging import Logger, getLogger, INFO, basicConfig
 import uuid
 
@@ -27,7 +23,6 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-jinja_env = Environment(loader=FileSystemLoader(FRONTEND_DIR / "templates"))
 app.mount("/static", StaticFiles(directory="../frontend", html=True), name="frontend")
 
 
@@ -53,23 +48,6 @@ def join_game(game_id: str, player_name: str):
         return {"error": "Game not found"}
     player_id = state.add_player(game_id, player_name)
     return {"player_id": player_id}
-
-
-# TODO: Add a start mechanism from this page.
-# TODO: Bonus points for adding a 'ready up' stage, then only
-# allowing 'start' after all players are 'ready'
-@app.get("/game/{game_id}/lobby")
-def lobby(game_id: str):
-    players: List[Player] = state.get_players(game_id)
-    players_html: str = "\n".join(f"<li>{html.escape(p.name)}</li>" for p in players)
-    players_html = "\n" + players_html + "\n" if players_html != "" else ""
-    # Load the desired template
-    template = jinja_env.get_template('lobby.html')
-    data = {
-        'game_id': game_id,
-        'players_list': players_html
-    }
-    return HTMLResponse(template.render(data))
  
  
 @app.websocket("/ws/{game_id}/{player_id}")
