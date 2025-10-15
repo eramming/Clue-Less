@@ -77,10 +77,3 @@ def lobby(game_id: str):
 async def websocket_endpoint(websocket: WebSocket, game_id: str, player_id: str):
     await websocket.accept()
     state.connect_player(game_id, player_id, websocket)
-    try:
-        while True:
-            data = await websocket.receive_json()
-            result = state.process_move(game_id, player_id, data)
-            await state.broadcast(game_id, result)
-    except WebSocketDisconnect:
-       state.disconnect_player(game_id, player_id) 

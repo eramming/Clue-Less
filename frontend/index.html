@@ -185,13 +185,14 @@
   </div>
 
   <script type="module">
-    import { GameCommand } from "/static/commands.js";
+    import { GameCommand, Weapon } from "/static/enums.js";
+    import { joinGame } from "/static/menuOptions.js"
+    import { log } from "/static/utilities.js"
 
     const gameIdInput = document.getElementById("gameId");
     const playerNameInput = document.getElementById("playerName");
     const joinBtn = document.getElementById("joinBtn");
     const startBtn = document.getElementById("startBtn");
-    const logDiv = document.getElementById("log");
     const status = document.getElementById("status");
     const boardDiv = document.getElementById("board");
     const gameArea = document.getElementById("gameArea");
@@ -199,76 +200,6 @@
     let ws = null;
     let playerName = null;
     let gameId = null;
-
-    const rooms = [
-      "Kitchen", "Ballroom", "Conservatory", "Dining", "Library",
-      "Study", "Lounge", "Hall", "Billiard", "Cellar",
-      "Garage", "Porch", "Garden", "Atrium", "Closet",
-      "Basement", "Attic", "Office", "Foyer", "Gallery",
-      "Pantry", "Bedroom", "Nursery", "Sunroom", "Parlor"
-    ];
-
-    function renderBoard() {
-      boardDiv.innerHTML = "";
-      for (const name of rooms) {
-        const cell = document.createElement("div");
-        cell.className = "cell";
-        cell.textContent = name;
-        boardDiv.appendChild(cell);
-      }
-    }
-
-    function log(message) {
-      const p = document.createElement("div");
-      p.textContent = message;
-      logDiv.appendChild(p);
-      logDiv.scrollTop = logDiv.scrollHeight;
-    }
-
-    async function joinGame() {
-      playerName = playerNameInput.value.trim();
-      gameId = gameIdInput.value.trim();
-      if (!playerName || !gameId) {
-        alert("Enter both Game ID and Player Name.");
-        return;
-      }
-
-      log(`Joining game ${gameId} as ${playerName}...`);
-
-      const res = await fetch(`/game/${gameId}/join?player_name=${playerName}`, { method: "POST" });
-
-      if (!res.ok) {
-        const err = await res.json();
-        log(`❌ Failed: ${err.detail}`);
-        return;
-      }
-
-      const data = await res.json();
-      log(`✅ ${JSON.stringify(data)}`);
-      startBtn.disabled = false;
-
-      ws = new WebSocket(`ws://${location.host}/ws/${gameId}/${playerName}`);
-
-      ws.onopen = () => {
-        status.textContent = `Connected to game ${gameId}`;
-        log("WebSocket connected.");
-
-        // Now show game area and render board
-        gameArea.style.display = "flex";
-        renderBoard();
-      };
-
-      ws.onmessage = (event) => {
-        const msg = JSON.parse(event.data);
-        log(`📨 ${JSON.stringify(msg)}`);
-      };
-
-      ws.onclose = () => {
-        status.textContent = "Disconnected";
-        log("🔌 WebSocket closed.");
-        gameArea.style.display = "none";
-      };
-    }
 
     joinBtn.onclick = joinGame;
 
