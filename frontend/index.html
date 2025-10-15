@@ -1,4 +1,3 @@
-<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
@@ -104,7 +103,7 @@
 
   <div id="controls">
     <input id="gameId" placeholder="Game ID" />
-    <input id="playerId" placeholder="Player Name" />
+    <input id="playerName" placeholder="Player Name" />
     <button id="joinBtn">Join</button>
     <button id="startBtn" disabled>Start Game</button>
   </div>
@@ -117,10 +116,10 @@
   </div>
 
   <script type="module">
-    import { GameCommand } from "./commands.js";
+    import { GameCommand } from "/static/commands.js";
 
     const gameIdInput = document.getElementById("gameId");
-    const playerIdInput = document.getElementById("playerId");
+    const playerNameInput = document.getElementById("playerName");
     const joinBtn = document.getElementById("joinBtn");
     const startBtn = document.getElementById("startBtn");
     const logDiv = document.getElementById("log");
@@ -129,7 +128,7 @@
     const gameArea = document.getElementById("gameArea");
 
     let ws = null;
-    let playerId = null;
+    let playerName = null;
     let gameId = null;
 
     const rooms = [
@@ -158,16 +157,16 @@
     }
 
     async function joinGame() {
-      playerId = playerIdInput.value.trim();
+      playerName = playerNameInput.value.trim();
       gameId = gameIdInput.value.trim();
-      if (!playerId || !gameId) {
+      if (!playerName || !gameId) {
         alert("Enter both Game ID and Player Name.");
         return;
       }
 
-      log(`Joining game ${gameId} as ${playerId}...`);
+      log(`Joining game ${gameId} as ${playerName}...`);
 
-      const res = await fetch(`/join/${gameId}?player_id=${playerId}`, { method: "POST" });
+      const res = await fetch(`/game/${gameId}/join?player_name=${playerName}`, { method: "POST" });
 
       if (!res.ok) {
         const err = await res.json();
@@ -176,10 +175,10 @@
       }
 
       const data = await res.json();
-      log(`✅ ${data.message}`);
+      log(`✅ ${JSON.stringify(data)}`);
       startBtn.disabled = false;
 
-      ws = new WebSocket(`ws://${location.host}/ws/${gameId}/${playerId}`);
+      ws = new WebSocket(`ws://${location.host}/ws/${gameId}/${playerName}`);
 
       ws.onopen = () => {
         status.textContent = `Connected to game ${gameId}`;
@@ -213,7 +212,7 @@
       ws.send(
         JSON.stringify({
           command: GameCommand.CHAT,
-          payload: { text: `${playerId} started the game!` },
+          payload: { text: `${playerName} started the game!` },
         })
       );
 

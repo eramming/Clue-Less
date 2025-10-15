@@ -5,8 +5,10 @@ name = "pypi"
 
 [packages]
 numpy = "*"
-fastapi = "*"
 pandas = "*"
+fastapi = "*"
+websockets = "*"
+uvicorn = {extras = ["standard"], version = "*"}
 
 [dev-packages]
 

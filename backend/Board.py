@@ -3,7 +3,7 @@ from Room import Room
 from BoardSpace import BoardSpace, RoomSpace, Passageway
 from Player import Player
 from Weapon import Weapon
-from typing import Tuple, List
+from typing import Tuple, List, Dict
 import pandas as pd
 import random
 
@@ -30,19 +30,21 @@ class Board:
                 if self._is_hallway(r, c) else None \
                 for r in range(self.board_height)] for c in range(self.board_width)]
         self.board: np.ndarray = np.array(brd, dtype=BoardSpace)
-        self._randomize_tokens(players)
 
-    def _randomize_tokens(self, players: List[Player]) -> None:
+        self.p_locs: Dict[str, Tuple] = {}
+        self.w_locs: Dict[Weapon, Tuple] = {}
         self._randomize_players(players)
         self._randomize_weapons()
     
-    def _randomize_players(self, players: List[Player]) -> None:
+    def _randomize_players(self, players: List[Player]) -> Dict[str, Tuple]:
         hallways: List = [(r, c) for r in range(self.board_height) \
                           for c in range(self.board_width) \
                             if self._is_hallway(r, c)]
         random.shuffle(hallways)
         for i, p in enumerate(players):
             self.board[hallways[i][0], hallways[i][1]].set_player(p)
+            self.p_locs[p.id] = (hallways[i][0], hallways[i][1])
+        
     
     def _is_hallway(self, r: int, c: int) -> bool:
         r_even = (r % 2) == 0
@@ -52,13 +54,14 @@ class Board:
     def _is_room(self, r: int, c: int) -> bool:
         return ((r % 2) == 0) and ((c % 2) == 0)
     
-    def _randomize_weapons(self) -> None:
+    def _randomize_weapons(self) -> Dict[Weapon, Tuple]:
         rooms: List = [(r, c) for r in range(self.board_height) \
                     for c in range(self.board_width) \
                     if self._is_room(r, c)]
         random.shuffle(rooms)
         for i, w in enumerate(Weapon):
             self.board[rooms[i][0], rooms[i][1]].weapon = w
+            self.w_locs[w] = (rooms[i][0], rooms[i][1])
 
     def __str__(self) -> str:
         return str(pd.DataFrame(self.board))
