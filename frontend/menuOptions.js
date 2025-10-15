@@ -2,20 +2,53 @@ import { log } from "./utilities.js"
 import { renderBoard } from "./renderBoard.js"
 
 export async function joinGame() {
-    const startBtn = document.getElementById("startBtn");
-    const status = document.getElementById("status");
-    const gameArea = document.getElementById("gameArea");
     const gameIdInput = document.getElementById("gameId");
-    const playerNameInput = document.getElementById("playerName");
-
-    if (!startBtn || !status || !gameArea || !gameIdInput || !playerNameInput) {
-        alert("Expected ['startBtn', 'status', 'gameArea', 'gameId', 'playerName'] HTMLElements");
+    const playerNameInput = document.getElementById("jPlayerName");
+    if (!gameIdInput || !playerNameInput) {
+        alert("Expected ['gameId', 'jPlayerName'] HTMLElements");
         return;
     }
     const playerName = playerNameInput.value.trim();
     const gameId = gameIdInput.value.trim();
     if (!playerName || !gameId) {
         alert("Enter both Game ID and Player Name.");
+        return;
+    }
+    joinGameHelper(gameId, playerName)
+}
+
+export async function createGame() {
+    const playerNameInput = document.getElementById("cPlayerName");
+    if (!playerNameInput) {
+        alert("Expected ['cPlayerName'] HTMLElements");
+        return;
+    }
+    const playerName = playerNameInput.value.trim();
+    if (!playerName) {
+        alert("Enter Player Name.");
+        return;
+    }
+
+    log(`Creating game as ${playerName}...`);
+    const res = await fetch(`/game`, { method: "POST" });
+
+    if (!res.ok) {
+        const err = await res.json();
+        log(`❌ Failed: ${err.detail}`);
+        return;
+    }
+
+    const data = await res.json();
+    log(`✅ ${JSON.stringify(data)}`);
+    joinGameHelper(data.game_id, playerName)
+}
+
+async function joinGameHelper(gameId, playerName) {
+    const startBtn = document.getElementById("startBtn");
+    const status = document.getElementById("status");
+    const gameArea = document.getElementById("gameArea");
+    if (!startBtn || !status || !gameArea) {
+        alert("Expected ['startBtn', 'status', 'gameArea'] HTMLElements");
         return;
     }
 
@@ -31,6 +64,10 @@ export async function joinGame() {
 
     const data = await res.json();
     log(`✅ ${JSON.stringify(data)}`);
+    if ("error" in data) {
+        alert(data["error"])
+        return;
+    }
     startBtn.disabled = false;
 
     const ws = new WebSocket(`ws://${location.host}/ws/${gameId}/${playerName}`);
@@ -56,7 +93,3 @@ export async function joinGame() {
     gameArea.style.display = "none";
     };
 }
-
-// export async function createGame(playerName) {
-
-// }

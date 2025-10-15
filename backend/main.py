@@ -48,7 +48,6 @@ def start_game(game_id: str):
 
 @app.post("/game/{game_id}/join")
 def join_game(game_id: str, player_name: str):
-    LOG.info(f"GameId: {game_id}, PlayerName: {player_name}")
     game = state.get_game(game_id)
     if not game: 
         return {"error": "Game not found"}

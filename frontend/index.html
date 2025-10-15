@@ -1,72 +1,3 @@
-<!-- <!DOCTYPE html>
-<html>
-    <head>
-        <title>Landing Page</title>
-    </head>
-    <body>
-        <h1>Clueless by Pale Interior</h1>
-        <form id=createPartyForm method="post">
-            <label for="createPName">Player Name:</label>
-            <input type="text" id="createPName" name="createPName">
-            <input type="submit" value="Create a Party!">
-        </form>
-        <form id=joinPartyForm method="post">
-            <label for="joinPName">Player Name:</label>
-            <input type="text" id="joinPName" name="joinPName">
-            <label for="partyId">Party Id:</label>
-            <input type="text" id="partyId" name="partyId">
-            <input type="submit" value="Join Party!">
-        </form>
-        <script type="text/javascript">
-            const joinGameEnterLobby = async (game_id, player_name) => {
-                try {
-                  const path = '/game/' + game_id + '/join?player_name=' + player_name
-                  const response = await fetch(path, {
-                      method: 'POST'
-                  });
-                  if (!response.ok) {
-                      console.error('Join failed:', await response.text());
-                      return;
-                  }
-                  const data = await response.json();
-                  console.log('Response:', data);
-
-                  window.location.href = '/game/' + game_id + '/lobby';
-                } catch (error) {
-                  console.error('Error:', error);
-                }
-            };
-            const createForm = document.getElementById('createPartyForm');
-            createForm.addEventListener('submit', async (e) => {
-                e.preventDefault();
-                const createNameRaw = document.getElementById('createPName').value.trim();
-                if (!createNameRaw) return; // no navigation on empty input
-                const playerName = encodeURIComponent(createNameRaw)
-                try {
-                  const response = await fetch('/game', {
-                      method: 'POST'
-                  });
-                  const data = await response.json();
-                  const game_id = data["game_id"]
-                  console.log('Response:', data);
-
-                  joinGameEnterLobby(game_id, playerName);
-                } catch (error) {
-                  console.error('Error:', error);
-                }
-            });
-            const joinForm = document.getElementById('joinPartyForm');
-            joinForm.addEventListener('submit', async (e) => {
-                e.preventDefault();
-                const partyIdRaw = document.getElementById('partyId').value.trim();
-                const joinNameRaw = document.getElementById('joinPName').value.trim();
-                if (!partyIdRaw || !joinNameRaw) return;  // no navigation on empty input
-                const partyId = encodeURIComponent(partyIdRaw);
-                const playerName = encodeURIComponent(joinNameRaw)
-                joinGameEnterLobby(partyId, playerName);
-            });
-        </script>
-    </body> -->
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
@@ -89,7 +20,13 @@
       margin-bottom: 10px;
     }
 
-    #controls {
+    #joinControls {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 20px;
+    }
+    
+    #createControls {
       display: flex;
       gap: 10px;
       margin-bottom: 20px;
@@ -170,10 +107,14 @@
 <body>
   <h1>Clue-Less Online</h1>
 
-  <div id="controls">
+  <div id="createControls">
+    <input id="cPlayerName" placeholder="Player Name" />
+    <button id="createBtn">Create Game</button>
+  </div>
+  <div id="joinControls">
     <input id="gameId" placeholder="Game ID" />
-    <input id="playerName" placeholder="Player Name" />
-    <button id="joinBtn">Join</button>
+    <input id="jPlayerName" placeholder="Player Name" />
+    <button id="joinBtn">Join Game</button>
     <button id="startBtn" disabled>Start Game</button>
   </div>
 
@@ -186,12 +127,13 @@
 
   <script type="module">
     import { GameCommand, Weapon } from "/static/enums.js";
-    import { joinGame } from "/static/menuOptions.js"
+    import { joinGame, createGame } from "/static/menuOptions.js"
     import { log } from "/static/utilities.js"
 
     const gameIdInput = document.getElementById("gameId");
     const playerNameInput = document.getElementById("playerName");
     const joinBtn = document.getElementById("joinBtn");
+    const createBtn = document.getElementById("createBtn")
     const startBtn = document.getElementById("startBtn");
     const status = document.getElementById("status");
     const boardDiv = document.getElementById("board");
@@ -202,6 +144,7 @@
     let gameId = null;
 
     joinBtn.onclick = joinGame;
+    createBtn.onclick = createGame;
 
     startBtn.onclick = () => {
       if (!ws || ws.readyState !== WebSocket.OPEN) {
