@@ -5,7 +5,7 @@ from AppManager import AppManager
 from fastapi.staticfiles import StaticFiles
 from pathlib import Path
 from logging import Logger, getLogger, INFO, basicConfig
-import uuid
+import uuid, argparse, uvicorn
 
 
 basicConfig(
@@ -54,3 +54,16 @@ def join_game(game_id: str, player_name: str):
 async def websocket_endpoint(websocket: WebSocket, game_id: str, player_id: str):
     await websocket.accept()
     state.connect_player(game_id, player_id, websocket)
+    
+    
+def run (host: str = "127.0.0.1", port: int = 8000, reload: bool = True) -> None:
+    uvicorn.run(app, host=host, port=port, reload=reload)
+    
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Run Clue-Less Backend")
+    parser.add_argument("--host", "-H", default="127.0.0.1", help="Host to Serve on")
+    parser.add_argument("--port", "-p", type=int, default=8000, help="Port to Serve on")
+    parser.add_argument("--no-reload", action="store_true", help="Disable auto-reload")
+    args = parser.parse_args()
+    run(host=args.host, port=args.port, reload= not args.no_reload)
+    
