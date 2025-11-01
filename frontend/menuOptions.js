@@ -1,6 +1,6 @@
-import { log } from "./utilities.js"
-import { renderBoard, renderPlayersOnBoard } from "./renderBoard.js"
-import { GameCommand } from "./enums.js"
+import { log } from "./utilities.js";
+import { renderBoard, renderPlayersOnBoard } from "./renderBoard.js";
+import { GameCommand } from "./enums.js";
 
 export async function joinGame() {
     const gameIdInput = document.getElementById("gameId");
@@ -15,7 +15,7 @@ export async function joinGame() {
         alert("Enter both Game ID and Player Name.");
         return;
     }
-    joinGameHelper(gameId, playerName)
+    joinGameHelper(gameId, playerName);
 }
 
 export async function createGame() {
@@ -41,7 +41,7 @@ export async function createGame() {
 
     const data = await res.json();
     log(`✅ ${JSON.stringify(data)}`);
-    joinGameHelper(data.game_id, playerName)
+    joinGameHelper(data.game_id, playerName);
 }
 
 async function joinGameHelper(gameId, playerName) {
@@ -66,7 +66,7 @@ async function joinGameHelper(gameId, playerName) {
     const data = await res.json();
     log(`✅ ${JSON.stringify(data)}`);
     if ("error" in data) {
-        alert(data["error"])
+        alert(data["error"]);
         return;
     }
     startBtn.disabled = false;
@@ -154,28 +154,26 @@ async function joinGameHelper(gameId, playerName) {
             log(`📍 Received game_state_update with ${players.length} players`);
             window.currentPlayers = players;
             renderPlayersOnBoard(players);
-        }
-        else if (msg.type === "UPDATE_POSITIONS" && Array.isArray(msg.players)) {
+        } else if (msg.type === "UPDATE_POSITIONS" && Array.isArray(msg.players)) {
             window.currentPlayers = msg.players;
             renderPlayersOnBoard(msg.players);
-        }
-        else if (msg.type === "PLAYER_MOVED") {
+        } else if (msg.type === "PLAYER_MOVED") {
             log(`👣 ${msg.player} moved ${msg.direction}`);
             if (msg.players && Array.isArray(msg.players)) {
                 window.currentPlayers = msg.players;
                 renderPlayersOnBoard(msg.players);
             }
-    }
-  else if (msg.type === "ROLL_RESULT") {
-    log(`🎲 ${msg.player} rolled a ${msg.value}`);
-  }
-  else if (msg.type === "GAME_STARTED") {
-    log(`🎮 Game started!`);
-  }
-  else {
-    log(`📨 Unknown message: ${JSON.stringify(msg)}`);
-  }
-};
+        } else if (msg.type === "ROLL_RESULT") {
+            log(`🎲 ${msg.player} rolled a ${msg.value}`);
+        } else if (msg.type === "GAME_STARTED") {
+            log(`🎮 Game started!`);
+        } else if (msg.type === "PLAYER_HAND") {
+            log(`🖐️ Received your hand: ${msg.hand.join(", ")}`);
+            renderPlayerHand(msg.hand);
+        } else {
+            log(`📨 Unknown message: ${JSON.stringify(msg)}`);
+        }
+        };
 
     ws.onclose = () => {
         status.textContent = "Disconnected";
@@ -227,46 +225,67 @@ function renderPlayers(players) {
     }
 }
 
-/// Roll a random dice and notify backend
+function renderPlayerHand(hand) {
+    let handDiv = document.getElementById("playerHand");
+    if (!handDiv) {
+        handDiv = document.createElement("div");
+        handDiv.id = "playerHand";
+        handDiv.style.marginTop = "10px";
+        handDiv.style.background = "#222";
+        handDiv.style.padding = "8px";
+        handDiv.style.borderRadius = "6px";
+        handDiv.style.color = "#f0d90a";
+        handDiv.style.textAlign = "center";
+        document.getElementById("gameArea").appendChild(handDiv);
+    }
+    const cardsDiv = document.getElementById("handCards");
+    if (!cardsDiv) return;
+    
+    cardsDiv.innerHTML = hand.map(c => `
+    <span style="margin:4px;display:inline-block;">${c}</span>
+    `).join("");
+}
+
+// Roll a random dice and notify backend
 export function rollDice() {
-  const ws = window.ws;
-  const gameId = window.gameId;
-  const playerName = window.playerName;
-  const diceDisplay = document.getElementById("diceValue");
+    const ws = window.ws;
+    const gameId = window.gameId;
+    const playerName = window.playerName;
+    const diceDisplay = document.getElementById("diceValue");
 
-  if (!ws || ws.readyState !== WebSocket.OPEN) {
-    log("⚠️ You must join before rolling dice.");
-    return;
-  }
+    if (!ws || ws.readyState !== WebSocket.OPEN) {
+        log("⚠️ You must join before rolling dice.");
+        return;
+    }
 
-  const roll = Math.floor(Math.random() * 6) + 1;
-  diceDisplay.textContent = roll;
+    const roll = Math.floor(Math.random() * 6) + 1;
+    diceDisplay.textContent = roll;
 
-  ws.send(JSON.stringify({
-    command: GameCommand.ROLL,
-    payload: { player: playerName, value: roll }
-  }));
+    ws.send(JSON.stringify({
+        command: GameCommand.ROLL,
+        payload: { player: playerName, value: roll }
+    }));
 
-  log(`🎲 ${playerName} rolled a ${roll}`);
-  return roll;
+    log(`🎲 ${playerName} rolled a ${roll}`);
+    return roll;
 }
 
 export function movePlayer(direction) {
-  const ws = window.ws;
-  const gameId = window.gameId;
-  const playerName = window.playerName;
+    const ws = window.ws;
+    const gameId = window.gameId;
+    const playerName = window.playerName;
 
-  if (!ws || ws.readyState !== WebSocket.OPEN) {
-    log("⚠️ You must join before moving.");
-    return;
-  }
+    if (!ws || ws.readyState !== WebSocket.OPEN) {
+        log("⚠️ You must join before moving.");
+        return;
+    }
 
-  ws.send(JSON.stringify({
-    command: GameCommand.MOVE,
-    payload: { player: playerName, direction: direction }
-  }));
+    ws.send(JSON.stringify({
+        command: GameCommand.MOVE,
+        payload: { player: playerName, direction: direction }
+    }));
 
-  log(`🚶 ${playerName} moved ${direction}`);
+    log(`🚶 ${playerName} moved ${direction}`);
 }
 
 function updateMovementUI() {
@@ -277,8 +296,10 @@ function updateMovementUI() {
     const leftBtn = document.getElementById('leftBtn');
     const rightBtn = document.getElementById('rightBtn');
     const steps = window.remainingSteps || 0;
+    
     if (dv) dv.textContent = String(steps);
     if (diceBtn) diceBtn.disabled = false; // always allow rolling
+    
     const enabled = steps > 0;
     if (upBtn) upBtn.disabled = !enabled;
     if (downBtn) downBtn.disabled = !enabled;

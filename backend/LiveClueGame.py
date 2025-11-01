@@ -159,7 +159,7 @@ class LiveClueGame(ClueGame):
         sol_suspect = random.choice(suspects)
 
         self.solution = Suggestion(sol_room, sol_weapon, sol_suspect)
-        LOG.info(f"🔐 Solution chosen: {sol_room.name}, {sol_weapon.name}, {sol_suspect.name}")
+        LOG.info(f"🔐 Solution chosen: {sol_room.value}, {sol_weapon.value}, {sol_suspect.value}")
         return self.solution
 
 
@@ -211,7 +211,18 @@ class LiveClueGame(ClueGame):
         for player in self.players:
             card_names = [getattr(c, "name", str(c)) for c in self.hands[player.id]]
             LOG.info(f"  {player.name}: {card_names}")
-            
+            try:
+                self.conn_manager.send_private_message(
+                    player.id,
+                    {
+                        "type": "PLAYER_HAND",
+                        "hand": card_names
+                    }
+                )
+                LOG.info(f"🖐️ Sent hand to {player.name}: {card_names}")
+            except Exception as e:
+                LOG.warning(f"Failed to send hand to {player.name}: {e}")
+                
     # Assign 3 cards (room, weapon, player) to each player. These cards can't be the soln cards.
     # def _deal_cards(self) -> None:
     #     raise NotImplementedError()
@@ -238,15 +249,79 @@ class LiveClueGame(ClueGame):
         ]
         return valid_moves
     
+    def update_board(self, player: Player, new_loc: Tuple[int, int]) -> None:
+        """
+        Update the board to move a player to a new location.
+        Ensures the board exists and validates the move.
+        """
+        if not self.board:
+            LOG.warning("No board exists while updating board position.")
+            return
 
+        player_id = getattr(player, "id", None)
+        if not player_id:
+            LOG.warning("update_board called with player missing ID.")
+            return
+
+        moved = self.board.move_player(player_id, new_loc)
+        if moved:
+            LOG.info(f"✅ Updated board: moved {player.name} to {new_loc}")
+        else:
+            LOG.warning(f"⚠️ Invalid move for {player.name} to {new_loc}")
+            
     # TODO: Starting with the cards in the hand of the player to the "left"
     # of this player, show a Room, Weapon, or Player that is held.
     # This essentially disproves the suggestion since the card cannot be in
     # the "solution" pile.
     # def disprove(sug: Suggestion) -> Union[Room, Weapon, Player, None]:
     #     raise NotImplementedError()
-    
-    # TODO: End game. Tell players who won, and what the solution was.
-    # def end_game(self, winner: Player) -> None:
-    #     raise NotImplementedError()
+    def disprove(self, sug: Suggestion) -> Union[Room, Weapon, Suspects, None]:
+        """
+        Check if any player (other than the suggester) can disprove the suggestion
+        by revealing one matching card (Room, Weapon, or Suspect).
+        Returns the first matching card found, or None if no one can disprove.
+        """
+        if not hasattr(self, "hands") or not self.hands:
+            LOG.warning("No player hands exist yet — cannot disprove suggestion.")
+            return None
 
+        # Helper function to get display value from enum or string
+        def get_display_value(item):
+            return item.value if hasattr(item, 'value') else str(item)
+        
+        LOG.info(f"🔎 Checking if anyone can disprove {get_display_value(sug.room)}, {get_display_value(sug.weapon)}, {get_display_value(sug.suspects)}")
+
+        # Build list of all suggestion elements
+        suggestion_cards = {sug.room, sug.weapon, sug.suspects}
+
+        # Iterate over players other than the current one
+        for player in self.players:
+            player_hand = self.hands.get(player.id, [])
+            # Find intersection between player's hand and suggested cards
+            matches = [card for card in player_hand if card in suggestion_cards]
+            if matches:
+                # Choose one matching card to reveal (randomly or first)
+                shown = random.choice(matches)
+                LOG.info(f"💡 {player.name} can disprove the suggestion with {get_display_value(shown)}.")
+                return shown
+
+        LOG.info("❌ No players could disprove the suggestion.")
+        return None
+
+    def end_game(self, winner: Player) -> None:
+        """
+        End the game and announce the winner.
+        """
+        if not self.board:
+            LOG.warning("No board exists while ending game.")
+            return
+
+        # Reveal the solution
+        solution = self.board.get_solution()
+        if not solution:
+            LOG.warning("No solution found while ending game.")
+            return
+
+        # Announce the winner
+        LOG.info(f"🏆 {winner.name} has won the game!")
+        LOG.info(f"🔍 The solution was: {solution.room.value}, {solution.weapon.value}, {solution.suspects.value}")

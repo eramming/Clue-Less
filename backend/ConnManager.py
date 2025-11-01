@@ -1,3 +1,4 @@
+from email import message
 from Action import Action
 from fastapi import WebSocket
 from ConnHandler import ConnHandler
@@ -221,10 +222,21 @@ class ConnManager:
                     from Suggestion import Suggestion
                     from Room import Room
                     from Weapon import Weapon
+                    from Suspects import Suspects
+                    
+                    # Convert string to Suspects enum if needed
+                    murderer_str = suggestion_data.get("murderer", "Miss Scarlett")
+                    try:
+                        # Try to find the Suspects enum by value
+                        murderer = next(s for s in Suspects if s.value == murderer_str)
+                    except StopIteration:
+                        # If not found, default to Miss Scarlett
+                        murderer = Suspects.Miss_Scarlett
+                    
                     suggestion = Suggestion(
                         Weapon.CANDLESTICK,  # placeholder
                         Room.BALLROOM,       # placeholder
-                        suggestion_data.get("murderer", "Unknown")
+                        murderer
                     )
                     return Action(suggestion, move)
             time.sleep(0.1)
@@ -234,7 +246,8 @@ class ConnManager:
         from Suggestion import Suggestion
         from Room import Room
         from Weapon import Weapon
-        suggestion = Suggestion(Weapon.CANDLESTICK, Room.BALLROOM, "Unknown")
+        from Suspects import Suspects
+        suggestion = Suggestion(Weapon.CANDLESTICK, Room.BALLROOM, Suspects.Miss_Scarlett)
         return Action(suggestion, (0, 0))
     
     def give_movement_options(self, p_id: str, options: List[Tuple]) -> None:
@@ -267,6 +280,24 @@ class ConnManager:
         except Exception as e:
             LOG.exception(f"Error sending movement options to {p_id}: {e}")
     
+    def send_private_message(self, player_id: str, message: dict):
+        """Send a private message to a single player (safe for both sync and async contexts)."""
+        conn = self.player_conns.get(player_id)
+        if not conn:
+            LOG.warning(f"Cannot send private message — player {player_id} not connected.")
+            return
+
+        import asyncio
+        loop = getattr(self, 'loop', None)
+        try:
+            if loop and loop.is_running():
+                asyncio.run_coroutine_threadsafe(conn.send(message), loop)
+            else:
+                asyncio.run(conn.send(message))
+            LOG.info(f"📨 Sent private message to {player_id}: {message}")
+        except Exception as e:
+            LOG.exception(f"Failed to send private message to {player_id}: {e}")
+        
     def send_evidence(self, p_id: str, ev: Union[Room, Weapon, Player, None]) -> None:
         raise NotImplementedError()
     

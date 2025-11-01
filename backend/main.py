@@ -30,6 +30,10 @@ app.mount("/static", StaticFiles(directory="../frontend", html=True), name="fron
 def read_root():
     return FileResponse(FRONTEND_DIR / "index.html")
 
+@app.get("/favicon.ico")
+def favicon():
+    return FileResponse(FRONTEND_DIR / "favicon.ico")
+
 @app.post("/game")
 def create_party():
     game_id = str(uuid.uuid4())
