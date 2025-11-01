@@ -5,5 +5,6 @@ class GameCommands(str, Enum):
     SUGGEST = "SUGGEST",
     ACCUSE = "ACCUSE",
     END_TURN = "END_TURN", 
-    CHAT = "CHAT"
+    CHAT = "CHAT",
+    START = "START",
     

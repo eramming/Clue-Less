@@ -8,6 +8,9 @@ from typing import List
 class ClueGame(ABC, Thread):
 
     def __init__(self, game_id: str):
+        # Initialize underlying Thread so subclasses can call start()
+        Thread.__init__(self)
+        self.daemon = True
         self.game_id: str = game_id
 
     @abstractmethod
