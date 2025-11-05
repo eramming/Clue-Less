@@ -5,6 +5,7 @@ export const GameCommand = Object.freeze({
   ACCUSE: "ACCUSE",
   END_TURN: "END_TURN",
   CHAT: "CHAT",
+  START: "START"
 });
 
 // This needs to reflect `backend/Room.py

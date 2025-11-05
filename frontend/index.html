@@ -75,6 +75,18 @@
       justify-content: center;
       font-size: 14px;
       border-radius: 6px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .room-label {
+      position: absolute;
+      top: 5px;
+      left: 5px;
+      font-size: 12px;
+      color: #aaa;
+      pointer-events: none;
+      text-transform: uppercase;
     }
 
     .player {
@@ -83,6 +95,14 @@
       padding: 2px 5px;
       border-radius: 4px;
       font-weight: bold;
+      transition: transform 300ms ease, opacity 300ms ease;
+      opacity: 0;
+      transform: scale(0.8);
+    }
+
+    .player.visible {
+      opacity: 1;
+      transform: scale(1);
     }
 
     #log {
@@ -101,6 +121,35 @@
       display: none;
       flex-direction: column;
       align-items: center;
+    }
+
+    .players-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      width: 100%;
+      min-height: 50px;
+    }
+
+    .player-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 4px;
+      background: #333;
+      border-radius: 4px;
+    }
+
+    .player-swatch {
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      border: 2px solid #444;
+    }
+
+    .player-label {
+      color: #fff;
+      font-size: 14px;
     }
   </style>
 </head>
@@ -121,17 +170,45 @@
   <div id="status">Not connected</div>
 
   <div id="gameArea">
-    <div id="board"></div>
+    <div class="game-layout">
+      <div id="playersContainer" class="players-section">
+        <h3 class="section-header">Players</h3>
+        <div id="players" class="players-list"></div>
+      <div id="board"></div>
+    </div>
     <div id="log"></div>
   </div>
 
+  <style>
+    .game-layout {
+      width: 100%;
+      max-width: 1200px;
+      display: flex;
+      gap: 20px;
+      margin-bottom: 20px;
+    }
+    .players-section {
+      flex: 0 0 250px;
+      background: #222;
+      padding: 16px;
+      border-radius: 8px;
+      border: 1px solid #444;
+    }
+    .section-header {
+      margin: 0 0 12px 0;
+      color: #f0d90a;
+      font-size: 18px;
+    }
+  </style>
+
   <script type="module">
-    import { GameCommand, Weapon } from "/static/enums.js";
-    import { joinGame, createGame } from "/static/menuOptions.js"
+  import { GameCommand, Weapon } from "/static/enums.js";
+  import { joinGame, createGame, movePlayer } from "/static/menuOptions.js"
     import { log } from "/static/utilities.js"
 
-    const gameIdInput = document.getElementById("gameId");
-    const playerNameInput = document.getElementById("playerName");
+  const gameIdInput = document.getElementById("gameId");
+  // this input is the join-controls player name
+  const playerNameInput = document.getElementById("jPlayerName");
     const joinBtn = document.getElementById("joinBtn");
     const createBtn = document.getElementById("createBtn")
     const startBtn = document.getElementById("startBtn");
@@ -146,20 +223,38 @@
     joinBtn.onclick = joinGame;
     createBtn.onclick = createGame;
 
-    startBtn.onclick = () => {
+    startBtn.onclick = async () => {
+      const ws = window.ws;
+      const gameId = window.gameId;
       if (!ws || ws.readyState !== WebSocket.OPEN) {
         log("⚠️ You must join before starting the game.");
         return;
       }
 
-      ws.send(
-        JSON.stringify({
-          command: GameCommand.CHAT,
-          payload: { text: `${playerName} started the game!` },
-        })
-      );
+      log("🎲 Starting game...");
 
-      log("🎲 Game started!");
+      // First call the start endpoint (backend route includes trailing slash)
+      try {
+        const res = await fetch(`/game/${gameId}/start/`, { method: "POST" });
+        if (!res.ok) {
+          const err = await res.json();
+          log(`❌ Failed to start game: ${err.error || 'Unknown error'}`);
+          return;
+        }
+        const data = await res.json();
+        log(`✅ Game started: ${JSON.stringify(data)}`);
+
+        // Then notify other players via WebSocket so they can update UI
+        try {
+          ws.send(JSON.stringify({ command: GameCommand.START, payload: {} }));
+        } catch (e) {
+          log(`⚠️ Could not send WS start notification: ${e}`);
+        }
+
+        if (startBtn) startBtn.disabled = true;
+      } catch (e) {
+        log(`❌ Error starting game: ${e.message}`);
+      }
     };
   </script>
 </body>

@@ -1,4 +1,6 @@
-import { Room } from "./enums.js"
+// Board rendering: render a 5x5 grid and provide helpers to place players by (r,c)
+const BOARD_ROWS = 5;
+const BOARD_COLS = 5;
 
 export function renderBoard() {
     const boardDiv = document.getElementById("board");
@@ -7,10 +9,114 @@ export function renderBoard() {
         return;
     }
     boardDiv.innerHTML = "";
-    for (const name of Object.values(Room)) {
-        const cell = document.createElement("div");
-        cell.className = "cell";
-        cell.textContent = name;
-        boardDiv.appendChild(cell);
+    boardDiv.style.display = "grid";
+    boardDiv.style.gridTemplateColumns = `repeat(${BOARD_COLS}, 100px)`;
+    boardDiv.style.gridTemplateRows = `repeat(${BOARD_ROWS}, 100px)`;
+
+    for (let r = 0; r < BOARD_ROWS; r++) {
+        for (let c = 0; c < BOARD_COLS; c++) {
+            const cell = document.createElement("div");
+            cell.className = "cell";
+            cell.dataset.r = r;
+            cell.dataset.c = c;
+            // Add room names based on the position
+            if ((r % 2 === 0) && (c % 2 === 0)) {
+                const roomMap = {
+                    '0,0': 'Study',
+                    '0,2': 'Hall',
+                    '0,4': 'Lounge',
+                    '2,0': 'Library',
+                    '2,2': 'Billiard',
+                    '2,4': 'Dining',
+                    '4,0': 'Conservatory',
+                    '4,2': 'Ballroom',
+                    '4,4': 'Kitchen'
+                };
+                const pos = `${r},${c}`;
+                if (pos in roomMap) {
+                    const roomLabel = document.createElement('div');
+                    roomLabel.className = 'room-label';
+                    roomLabel.textContent = roomMap[pos];
+                    cell.appendChild(roomLabel);
+                }
+            }
+            boardDiv.appendChild(cell);
+        }
     }
+}
+
+export function renderPlayersOnBoard(players) {
+  const board = document.getElementById("board");
+  if (!board) {
+    console.error("Board element not found!");
+    return;
+  }
+
+  // Clear existing players
+  board.querySelectorAll(".player").forEach(el => el.remove());
+
+  console.log(`Rendering ${players.length} players on board:`, players);
+
+  // Normalize positions if backend sent { pos: { r, c } } instead of top-level x/y
+  for (const p of players) {
+    if (
+      p &&
+      p.pos &&
+      typeof p.pos.r === "number" &&
+      typeof p.pos.c === "number"
+    ) {
+      p.y = p.pos.r;
+      p.x = p.pos.c;
+    }
+  }
+
+  for (const p of players) {
+    // Skip if coordinates are still missing after normalization
+    if (typeof p.x !== "number" || typeof p.y !== "number") {
+      console.warn(`Skipping player ${p.name} - missing coordinates`, p);
+      continue;
+    }
+    // Calculate cell index: row * columns + col
+    const index = p.y * BOARD_COLS + p.x;
+    console.log(`Player ${p.name} at (x:${p.x}, y:${p.y}) -> cell index ${index}`);
+    // Guard against out-of-range indices
+    if (!Number.isFinite(index) || index < 0 || index >= board.children.length) {
+      console.warn(`Index out of range for ${p.name}: ${index}`);
+      continue;
+    }
+    const cell = board.children[index];
+    if (!cell) {
+      console.warn(`Cell not found at index ${index} for player ${p.name}`);
+      continue;
+    }
+
+    const el = document.createElement("div");
+    el.className = "player visible";
+    el.textContent = p.name[0].toUpperCase();
+    
+    // Generate consistent color from player ID
+    const color = colorFromId(p.id);
+    el.style.backgroundColor = color;
+    el.title = p.name;
+    
+    cell.appendChild(el);
+    console.log(`✓ Placed ${p.name} at cell ${index}`);
+  }
+}
+
+// Helper function to generate consistent color from ID
+function colorFromId(id) {
+  let h = 0;
+  for (let i = 0; i < id.length; i++) {
+    h = (h << 5) - h + id.charCodeAt(i);
+    h |= 0;
+  }
+  const hue = Math.abs(h) % 360;
+  return `hsl(${hue} 70% 50%)`;
+}
+
+export function clearBoardPlayers() {
+    const boardDiv = document.getElementById("board");
+    if (!boardDiv) return;
+    boardDiv.querySelectorAll('.cell .player').forEach(el => el.remove());
 }
