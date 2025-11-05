@@ -46,50 +46,6 @@ class Board:
         self.w_locs: Dict[Weapon, Tuple] = {}
         self._randomize_players(players)
         self._randomize_weapons()
-
-    def move_player(self, player_id: str, new_loc: Tuple[int, int]) -> bool:
-        """Attempt to move player to new_loc (r,c).
-        Returns True if moved, False if invalid.
-        """
-        if player_id not in self.p_locs:
-            return False
-        nr, nc = new_loc
-        # bounds check
-        if not (0 <= nr < self.board_height and 0 <= nc < self.board_width):
-            return False
-
-        old_r, old_c = self.p_locs[player_id]
-        old_space = self.board[old_r, old_c]
-        new_space = self.board[nr, nc]
-        if new_space is None:
-            return False
-
-        # Remove player from old space
-        try:
-            if isinstance(old_space, Passageway):
-                old_space.player = None
-            else:
-                # RoomSpace
-                if hasattr(old_space, 'players'):
-                    old_space.players = [p for p in old_space.players if getattr(p, 'id', p) != player_id]
-        except Exception:
-            pass
-
-        # Add player to new space
-        try:
-            # We don't have full Player object here; board uses p_locs mapping only
-            if isinstance(new_space, Passageway):
-                new_space.player = player_id
-            else:
-                if hasattr(new_space, 'players'):
-                    # store id placeholder if full Player unknown
-                    new_space.players.append(player_id)
-        except Exception:
-            pass
-
-        # Update mapping
-        self.p_locs[player_id] = (nr, nc)
-        return True
     
     def _randomize_players(self, players: List[Player]) -> None:
         """Place players in random hallways."""
@@ -107,21 +63,14 @@ class Board:
                 LOG.warning(f"Hallway at {r},{c} is not Passageway!")
             self.p_locs[p.id] = (r, c)
         
-    def _randomize_weapons(self) -> None:
-        """Place weapons randomly in rooms."""
-        rooms = [(r, c) for r in range(self.board_height)
-                 for c in range(self.board_width)
-                 if self._is_room(r, c)]
+    def _randomize_weapons(self) -> Dict[Weapon, Tuple]:
+        rooms: List = [(r, c) for r in range(self.board_height) \
+                    for c in range(self.board_width) \
+                    if self._is_room(r, c)]
         random.shuffle(rooms)
-
-        for i, weapon in enumerate(Weapon):
-            r, c = rooms[i]
-            space = self.board[r, c]
-            if isinstance(space, RoomSpace):
-                space.weapon = weapon
-                self.w_locs[weapon] = (r, c)
-            else:
-                LOG.warning(f"Room at {r},{c} is not RoomSpace!")
+        for i, w in enumerate(Weapon):
+            self.board[rooms[i][0], rooms[i][1]].weapon = w
+            self.w_locs[w] = (rooms[i][0], rooms[i][1])
             
     def _is_hallway(self, r: int, c: int) -> bool:
         return (r % 2 == 0) != (c % 2 == 0)

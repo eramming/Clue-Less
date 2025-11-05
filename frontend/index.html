@@ -175,25 +175,6 @@
       <div id="playersContainer" class="players-section">
         <h3 class="section-header">Players</h3>
         <div id="players" class="players-list"></div>
-        <div style="margin-top:12px;">
-          <div style="color:#ccc; font-size:13px; margin-bottom:6px;">Movement</div>
-          <div style="display:flex; gap:8px; align-items:center;">
-            <button id="diceBtn" style="padding:6px 10px;">Roll Dice</button>
-            <div id="diceValue" style="min-width:24px; color:#f0d90a;"></div>
-          </div>
-          <div style="display:grid; grid-template-columns: 40px 40px 40px; gap:6px; margin-top:8px;">
-            <div></div>
-            <button id="upBtn">↑</button>
-            <div></div>
-            <button id="leftBtn">←</button>
-            <div></div>
-            <button id="rightBtn">→</button>
-            <div></div>
-            <button id="downBtn">↓</button>
-            <div></div>
-          </div>
-        </div>
-      </div>
       <div id="board"></div>
     </div>
     <div id="log"></div>
@@ -223,7 +204,7 @@
 
   <script type="module">
   import { GameCommand, Weapon } from "/static/enums.js";
-  import { joinGame, createGame, rollDice, movePlayer } from "/static/menuOptions.js"
+  import { joinGame, createGame, movePlayer } from "/static/menuOptions.js"
     import { log } from "/static/utilities.js"
 
   const gameIdInput = document.getElementById("gameId");
@@ -242,17 +223,6 @@
 
     joinBtn.onclick = joinGame;
     createBtn.onclick = createGame;
-  // Hook movement controls (buttons are in the DOM)
-  const diceBtn = document.getElementById('diceBtn');
-  if (diceBtn) diceBtn.onclick = () => rollDice();
-  const upBtn = document.getElementById('upBtn');
-  const downBtn = document.getElementById('downBtn');
-  const leftBtn = document.getElementById('leftBtn');
-  const rightBtn = document.getElementById('rightBtn');
-  if (upBtn) upBtn.onclick = () => movePlayer('up');
-  if (downBtn) downBtn.onclick = () => movePlayer('down');
-  if (leftBtn) leftBtn.onclick = () => movePlayer('left');
-  if (rightBtn) rightBtn.onclick = () => movePlayer('right');
 
     startBtn.onclick = async () => {
       const ws = window.ws;

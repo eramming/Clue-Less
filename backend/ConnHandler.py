@@ -24,8 +24,6 @@ class ConnHandler:
         try:
             while True:
                 data = await self.ws.receive_json()
-                # queue raw message for potential internal consumption
-                LOG.info(f"ConnHandler[{self.p_id}] received: {data}")
                 self.queue.put(data)
                 try:
                     # Pass to manager for server-side handling if available

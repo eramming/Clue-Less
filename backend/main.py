@@ -30,9 +30,9 @@ app.mount("/static", StaticFiles(directory="../frontend", html=True), name="fron
 def read_root():
     return FileResponse(FRONTEND_DIR / "index.html")
 
-@app.get("/favicon.ico")
+""" @app.get("/favicon.ico")
 def favicon():
-    return FileResponse(FRONTEND_DIR / "favicon.ico")
+    return FileResponse(FRONTEND_DIR / "favicon.ico") """
 
 @app.post("/game")
 def create_party():
@@ -114,28 +114,7 @@ async def websocket_endpoint(websocket: WebSocket, game_id: str, player_id: str)
 
             LOG.info(f"Received {command} from player {player_id}")
 
-            # Handle basic commands
-            if command == "ROLL":
-                roll_value = payload.get("value")
-                LOG.info(f"Player {player_id} rolled a {roll_value}")
-                await state.broadcast(game_id, {
-                    "type": "ROLL_RESULT",
-                    "player": player_id,
-                    "value": roll_value
-                })
-
-            elif command == "MOVE":
-                direction = payload.get("direction")
-                LOG.info(f"Moving player {player_id} in direction {direction}")
-                game.move_player(player_id, direction)
-                players = game.get_players_with_positions()
-                LOG.info(f"Broadcasting updated positions: {players}")
-                await state.broadcast(game_id, {
-                    "type": "UPDATE_POSITIONS",
-                    "players": players
-                })
-
-            elif command == "START":
+            if command == "START":
                 LOG.info("Game start signal received")
                 await state.broadcast(game_id, {"type": "GAME_STARTED"})
 

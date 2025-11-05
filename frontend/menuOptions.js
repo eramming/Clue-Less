@@ -130,20 +130,11 @@ async function joinGameHelper(gameId, playerName) {
                         } catch (e) { 
                             log(`Error rendering on board: ${e}`);
                         }
-                        // ensure movement UI reflects current steps (likely zero)
-                        updateMovementUI();
                     }
                 })
                 .catch((e) => log(`Failed to fetch players: ${e}`));
         }, 100); // small delay to ensure DOM is updated
         // Attach keyboard handlers for arrow keys
-        window._movementKeyHandler = (ev) => {
-            if (!window || !window.ws) return;
-            if (ev.key === 'ArrowUp') movePlayer('up');
-            if (ev.key === 'ArrowDown') movePlayer('down');
-            if (ev.key === 'ArrowLeft') movePlayer('left');
-            if (ev.key === 'ArrowRight') movePlayer('right');
-        };
         document.addEventListener('keydown', window._movementKeyHandler);
     };
     ws.onmessage = (event) => {
@@ -163,8 +154,6 @@ async function joinGameHelper(gameId, playerName) {
                 window.currentPlayers = msg.players;
                 renderPlayersOnBoard(msg.players);
             }
-        } else if (msg.type === "ROLL_RESULT") {
-            log(`🎲 ${msg.player} rolled a ${msg.value}`);
         } else if (msg.type === "GAME_STARTED") {
             log(`🎮 Game started!`);
         } else if (msg.type === "PLAYER_HAND") {
@@ -246,30 +235,6 @@ function renderPlayerHand(hand) {
     `).join("");
 }
 
-// Roll a random dice and notify backend
-export function rollDice() {
-    const ws = window.ws;
-    const gameId = window.gameId;
-    const playerName = window.playerName;
-    const diceDisplay = document.getElementById("diceValue");
-
-    if (!ws || ws.readyState !== WebSocket.OPEN) {
-        log("⚠️ You must join before rolling dice.");
-        return;
-    }
-
-    const roll = Math.floor(Math.random() * 6) + 1;
-    diceDisplay.textContent = roll;
-
-    ws.send(JSON.stringify({
-        command: GameCommand.ROLL,
-        payload: { player: playerName, value: roll }
-    }));
-
-    log(`🎲 ${playerName} rolled a ${roll}`);
-    return roll;
-}
-
 export function movePlayer(direction) {
     const ws = window.ws;
     const gameId = window.gameId;
@@ -288,21 +253,6 @@ export function movePlayer(direction) {
     log(`🚶 ${playerName} moved ${direction}`);
 }
 
-function updateMovementUI() {
-    const dv = document.getElementById('diceValue');
-    const diceBtn = document.getElementById('diceBtn');
-    const upBtn = document.getElementById('upBtn');
-    const downBtn = document.getElementById('downBtn');
-    const leftBtn = document.getElementById('leftBtn');
-    const rightBtn = document.getElementById('rightBtn');
-    const steps = window.remainingSteps || 0;
-    
-    if (dv) dv.textContent = String(steps);
-    if (diceBtn) diceBtn.disabled = false; // always allow rolling
-    
-    const enabled = steps > 0;
-    if (upBtn) upBtn.disabled = !enabled;
-    if (downBtn) downBtn.disabled = !enabled;
-    if (leftBtn) leftBtn.disabled = !enabled;
-    if (rightBtn) rightBtn.disabled = !enabled;
-}
+//TODO: implement UI updates for movement
+//function updateMovementUI() {
+//}
