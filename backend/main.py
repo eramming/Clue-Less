@@ -54,11 +54,47 @@ def start_game(game_id: str):
         return {"error": f"Failed to start game: {str(e)}"}
 
 @app.post("/game/{game_id}/join")
-def join_game(game_id: str, player_name: str):
+async def join_game(game_id: str, player_name: str):
     game = state.get_game(game_id)
     if not game: 
         return {"error": "Game not found"}
+    
+    LOG.info(f"Adding player {player_name} to game {game_id}")
     player_id = state.add_player(game_id, player_name)
+    
+    # Get updated player list with positions
+    players_out = []
+    for p in game.get_players():
+        LOG.info(f"Player in game {game_id}: {p.id} - {p.name}")
+        entry = {"id": p.id, "name": p.name}
+        # Check if board exists and has player locations
+        if hasattr(game, "board") and game.board and hasattr(game.board, "p_locs"):
+            if p.id in game.board.p_locs:
+                r, c = game.board.p_locs[p.id]
+                entry["pos"] = {"r": int(r), "c": int(c)}
+                LOG.info(f"Player {p.name} position: ({r}, {c})")
+            else:
+                LOG.warning(f"No position found for player {p.name}")
+        players_out.append(entry)
+    
+    LOG.info(f"Prepared player update: {players_out}")
+    
+    # Broadcast new player joined to all connected clients
+    if hasattr(game, "conn_manager"):
+        try:
+            update_message = {
+                "event": "game_state_update",
+                "game_state": {"players": players_out}
+            }
+            LOG.info(f"Broadcasting update: {update_message}")
+            await game.conn_manager.broadcast(update_message)
+            LOG.info("Broadcast completed")
+        except Exception as e:
+            LOG.error(f"Failed to broadcast join update: {e}")
+            LOG.exception(e)  # This will log the full stack trace
+    else:
+        LOG.warning(f"Game {game_id} has no conn_manager, cannot broadcast update")
+    
     return {"player_id": player_id}
 
 
@@ -97,14 +133,37 @@ async def websocket_endpoint(websocket: WebSocket, game_id: str, player_id: str)
 
     # Send initial player positions to the newly connected player
     try:
-        players = game.get_players_with_positions()
-        LOG.info(f"Sending initial positions to {player_id}: {players}")
-        await websocket.send_json({
-            "type": "UPDATE_POSITIONS",
-            "players": players
-        })
+        # Get all players with positions
+        players_out = []
+        for p in game.get_players():
+            entry = {"id": p.id, "name": p.name}
+            if hasattr(game, "board") and game.board is not None:
+                if hasattr(game.board, "p_locs") and p.id in game.board.p_locs:
+                    r, c = game.board.p_locs[p.id]
+                    entry["pos"] = {"r": int(r), "c": int(c)}
+                    LOG.info(f"Found position for {p.name}: ({r}, {c})")
+                else:
+                    LOG.warning(f"No position found for {p.name} in p_locs")
+            else:
+                LOG.warning(f"No board initialized yet for game {game_id}")
+            players_out.append(entry)
+        
+        LOG.info(f"Sending initial positions to {player_id}: {players_out}")
+        
+        # Send current state to the new player
+        state_update = {
+            "event": "game_state_update",
+            "game_state": {"players": players_out}
+        }
+        await websocket.send_json(state_update)
+        LOG.info(f"Sent initial state to {player_id}")
+        
+        # Broadcast to all connected players (including the new one)
+        LOG.info("Broadcasting update to all players")
+        await game.conn_manager.broadcast(state_update)
+        LOG.info("Broadcast complete")
     except Exception as e:
-        LOG.error(f"Failed to send initial positions: {e}")
+        LOG.error(f"Failed to send/broadcast initial positions: {e}")
 
     try:
         while True:

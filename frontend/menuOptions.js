@@ -139,20 +139,27 @@ async function joinGameHelper(gameId, playerName) {
     };
     ws.onmessage = (event) => {
         const msg = JSON.parse(event.data);
+        log(`📨 Received message: ${JSON.stringify(msg)}`);
 
         if (msg.event === "game_state_update" && msg.game_state?.players) {
             const players = msg.game_state.players;
-            log(`📍 Received game_state_update with ${players.length} players`);
+            log(`📍 Received game_state_update with ${players.length} players: ${JSON.stringify(players)}`);
             window.currentPlayers = players;
-            renderPlayersOnBoard(players);
+            renderPlayers(players); // Update player list
+            renderPlayersOnBoard(players); // Update board
+            log(`✅ Rendered ${players.length} players on board`);
         } else if (msg.type === "UPDATE_POSITIONS" && Array.isArray(msg.players)) {
+            log(`📍 Received position update for ${msg.players.length} players: ${JSON.stringify(msg.players)}`);
             window.currentPlayers = msg.players;
-            renderPlayersOnBoard(msg.players);
+            renderPlayers(msg.players); // Update player list
+            renderPlayersOnBoard(msg.players); // Update board
+            log(`✅ Updated positions for ${msg.players.length} players`);
         } else if (msg.type === "PLAYER_MOVED") {
             log(`👣 ${msg.player} moved ${msg.direction}`);
             if (msg.players && Array.isArray(msg.players)) {
                 window.currentPlayers = msg.players;
-                renderPlayersOnBoard(msg.players);
+                renderPlayers(msg.players); // Update player list
+                renderPlayersOnBoard(msg.players); // Update board
             }
         } else if (msg.type === "GAME_STARTED") {
             log(`🎮 Game started!`);
@@ -160,7 +167,7 @@ async function joinGameHelper(gameId, playerName) {
             log(`🖐️ Received your hand: ${msg.hand.join(", ")}`);
             renderPlayerHand(msg.hand);
         } else {
-            log(`📨 Unknown message: ${JSON.stringify(msg)}`);
+            log(`❓ Unknown message type: ${JSON.stringify(msg)}`);
         }
         };
 
@@ -181,19 +188,27 @@ function renderPlayers(players) {
         console.error("Players div not found!");
         return;
     }
-    console.log("Rendering players:", players); // Debug log
+    log("Rendering players list:", players);
+    
+    // Clear existing content
     playersDiv.innerHTML = "";
+    
     if (!players || !players.length) {
-        playersDiv.innerHTML = "<div class='player-row'>No players yet</div>";
+        playersDiv.innerHTML = "<div class='player-row'>Waiting for players to join...</div>";
         return;
     }
-    for (const p of players) {
+
+    // Sort players by join order (using their IDs which are UUIDs)
+    const sortedPlayers = [...players].sort((a, b) => a.id.localeCompare(b.id));
+    
+    for (const p of sortedPlayers) {
         const row = document.createElement('div');
         row.className = 'player-row';
+        row.dataset.playerId = p.id;  // Store player ID for potential updates
 
+        // Create color swatch
         const sw = document.createElement('span');
         sw.className = 'player-swatch';
-        // deterministic color from id
         function colorFromId(id) {
             let h = 0;
             for (let i = 0; i < id.length; i++) { h = (h << 5) - h + id.charCodeAt(i); h |= 0; }
@@ -201,18 +216,40 @@ function renderPlayers(players) {
             return `hsl(${hue} 70% 50%)`;
         }
         sw.style.backgroundColor = colorFromId(p.id);
-        sw.title = p.name;
-
+        
+        // Create name label with position info
         const label = document.createElement('span');
-        label.textContent = p.name || 'Unknown Player';
         label.className = 'player-label';
+        
+        // Show position if available
+        if (p.pos) {
+            const posStr = `(${p.pos.r}, ${p.pos.c})`;
+            label.textContent = `${p.name || 'Unknown Player'} ${posStr}`;
+        } else {
+            label.textContent = p.name || 'Unknown Player';
+        }
 
+        // Add "You" indicator if this is the current player
+        if (p.id === window.playerId) {
+            const youBadge = document.createElement('span');
+            youBadge.className = 'you-badge';
+            youBadge.textContent = ' (You)';
+            youBadge.style.color = '#f0d90a';
+            youBadge.style.marginLeft = '4px';
+            label.appendChild(youBadge);
+        }
+
+        // Assemble the row
         row.appendChild(sw);
         row.appendChild(label);
         playersDiv.appendChild(row);
-        console.log("Added player:", p.name); // Debug log
+        
+        log(`Added player to list: ${p.name}`);
     }
+    
+    log(`✅ Updated player list with ${players.length} players`);
 }
+
 
 function renderPlayerHand(hand) {
     let handDiv = document.getElementById("playerHand");

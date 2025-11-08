@@ -72,12 +72,9 @@ class ConnManager:
 
     # -----------Broadcast--------------
     async def broadcast(self, message: dict):
-        #LOG.info(f"ConnManager.broadcast received: {message}")
-        #LOG.info(f"ConnManager.player_conns keys before handling: {list(self.player_conns.keys())}")
-        # debug: store broadcasts for test observability
-        # self.last_broadcasts.append(message)
-        #if len(self.last_broadcasts) > self.max_broadcasts:
-        #    self.last_broadcasts.pop(0)
+        LOG.info(f"ConnManager.broadcast received: {message}")
+        LOG.info(f"Broadcasting to {len(self.player_conns)} connected players: {list(self.player_conns.keys())}")
+        
         # If message is a command that needs server-side handling, do it
         try:
             if isinstance(message, dict) and "command" in message:
@@ -85,15 +82,24 @@ class ConnManager:
                 payload = message.get("payload", {})
                 # Handle other commands here if needed
                 pass
-        except Exception:
-            pass
+        except Exception as e:
+            LOG.error(f"Error handling command in broadcast: {e}")
 
-        # default: simple broadcast of provided message
-        for conn in list(self.player_conns.values()):
+        # Broadcast message to all connected clients
+        failed_conns = []
+        for player_id, conn in list(self.player_conns.items()):
             try:
+                LOG.info(f"Sending to player {player_id}")
                 await conn.send(message)
-            except Exception:
-                pass
+                LOG.info(f"Successfully sent to player {player_id}")
+            except Exception as e:
+                LOG.error(f"Failed to send to player {player_id}: {e}")
+                failed_conns.append(player_id)
+        
+        # Clean up failed connections
+        for player_id in failed_conns:
+            LOG.warning(f"Removing failed connection for player {player_id}")
+            self.disconnect_player(player_id)
     
     # ----------Multicast----------
     def share_updates_with_others(self, originating_id: str, action: Action) -> None:

@@ -41,8 +41,17 @@ class ConnHandler:
     async def send(self, payload: dict) -> None:
         try:
             LOG.info(f"ConnHandler[{self.p_id}] sending payload: {payload}")
-            await self.ws.send_json(payload)
+            if self.ws.client_state.CONNECTED:
+                await self.ws.send_json(payload)
+                LOG.info(f"ConnHandler[{self.p_id}] successfully sent payload")
+            else:
+                LOG.warning(f"ConnHandler[{self.p_id}] WebSocket not connected")
+                self.on_disconnect(self.p_id)
         except WebSocketDisconnect:
+            LOG.warning(f"ConnHandler[{self.p_id}] WebSocket disconnected during send")
+            self.on_disconnect(self.p_id)
+        except Exception as e:
+            LOG.error(f"ConnHandler[{self.p_id}] Error sending payload: {e}")
             self.on_disconnect(self.p_id)
 
     async def close(self) -> None:
