@@ -31,6 +31,8 @@ class LiveClueGame(ClueGame):
         self.up_next: int = 0
         self.unsolved: bool = True
         self.solution: Suggestion = None
+        # Track whose turn it is (index into self.players list)
+        self.current_turn_index: int = 0
 
     @override
     def add_player(self, p: Player) -> None:
@@ -204,3 +206,16 @@ class LiveClueGame(ClueGame):
         # Announce the winner
         LOG.info(f"🏆 {winner.name} has won the game!")
         LOG.info(f"🔍 The solution was: {solution.room.value}, {solution.weapon.value}, {solution.suspects.value}")
+
+    # ---- Turn helpers for frontend ----
+    def get_turn_order_ids(self) -> List[str]:
+        """Return player IDs in current join order."""
+        return [p.id for p in self.players]
+
+    def get_current_turn_id(self) -> Union[str, None]:
+        """Return the player id whose turn it is, or None if no players."""
+        if not self.players:
+            return None
+        # keep index within bounds
+        self.current_turn_index %= len(self.players)
+        return self.players[self.current_turn_index].id

@@ -226,6 +226,7 @@
     <div class="game-layout">
       <div id="playersContainer" class="players-section">
         <h3 class="section-header">Players</h3>
+        <div id="currentTurn" class="turn-banner">Waiting to start…</div>
         <div id="players" class="players-list"></div>
       <div id="board"></div>
     </div>
@@ -251,6 +252,26 @@
       margin: 0 0 12px 0;
       color: #f0d90a;
       font-size: 18px;
+    }
+    .turn-banner {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+      margin: 8px 0 12px 0;
+      background: #2a2a2a;
+      border: 1px solid #444;
+      border-radius: 6px;
+      color: #eaeaea;
+      font-size: 14px;
+    }
+    .turn-badge {
+      margin-left: auto;
+      font-size: 11px;
+      background: #f0d90a22;
+      color: #f0d90a;
+      padding: 2px 6px;
+      border-radius: 10px;
     }
   </style>
 

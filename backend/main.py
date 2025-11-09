@@ -86,6 +86,13 @@ async def join_game(game_id: str, player_name: str):
                 "event": "game_state_update",
                 "game_state": {"players": players_out}
             }
+            # If turns are tracked, include current turn for new joins to sync UI
+            try:
+                cur_turn_id = getattr(game, "get_current_turn_id", lambda: None)()
+                if cur_turn_id:
+                    update_message["game_state"]["current_turn_id"] = cur_turn_id
+            except Exception:
+                pass
             LOG.info(f"Broadcasting update: {update_message}")
             await game.conn_manager.broadcast(update_message)
             LOG.info("Broadcast completed")
@@ -155,6 +162,13 @@ async def websocket_endpoint(websocket: WebSocket, game_id: str, player_id: str)
             "event": "game_state_update",
             "game_state": {"players": players_out}
         }
+        # Include current turn if the game tracks it
+        try:
+            cur_turn_id = getattr(game, "get_current_turn_id", lambda: None)()
+            if cur_turn_id:
+                state_update["game_state"]["current_turn_id"] = cur_turn_id
+        except Exception:
+            pass
         await websocket.send_json(state_update)
         LOG.info(f"Sent initial state to {player_id}")
         
@@ -176,6 +190,16 @@ async def websocket_endpoint(websocket: WebSocket, game_id: str, player_id: str)
             if command == "START":
                 LOG.info("Game start signal received")
                 await state.broadcast(game_id, {"type": "GAME_STARTED"})
+                # Initialize turn pointer and notify all clients
+                try:
+                    setattr(game, "current_turn_index", 0)
+                    players = game.get_players()
+                    order = [{"id": p.id, "name": p.name} for p in players]
+                    current_id = order[0]["id"] if order else None
+                    payload = {"event": "turn_update", "current_turn_id": current_id, "order": order}
+                    await state.broadcast(game_id, payload)
+                except Exception as e:
+                    LOG.error(f"Failed to broadcast initial turn: {e}")
 
             elif command == "CHAT":
                 text = payload.get("text", "")
@@ -184,6 +208,20 @@ async def websocket_endpoint(websocket: WebSocket, game_id: str, player_id: str)
                     "player": player_id,
                     "text": text
                 })
+            elif command == "END_TURN":
+                # advance to next player's turn following join order
+                try:
+                    players = game.get_players()
+                    if players:
+                        cur_idx = getattr(game, "current_turn_index", 0)
+                        cur_idx = (cur_idx + 1) % len(players)
+                        setattr(game, "current_turn_index", cur_idx)
+                        order = [{"id": p.id, "name": p.name} for p in players]
+                        current_id = players[cur_idx].id
+                        payload = {"event": "turn_update", "current_turn_id": current_id, "order": order}
+                        await state.broadcast(game_id, payload)
+                except Exception as e:
+                    LOG.error(f"END_TURN handling failed: {e}")
 
     except WebSocketDisconnect:
         LOG.info(f"Player {player_id} disconnected")

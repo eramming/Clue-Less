@@ -145,9 +145,20 @@ async function joinGameHelper(gameId, playerName) {
             const players = msg.game_state.players;
             log(`📍 Received game_state_update with ${players.length} players: ${JSON.stringify(players)}`);
             window.currentPlayers = players;
+            if (msg.game_state.current_turn_id) {
+                window.currentTurnId = msg.game_state.current_turn_id;
+                renderCurrentTurn(players, window.currentTurnId);
+            }
             renderPlayers(players); // Update player list
             renderPlayersOnBoard(players); // Update board
             log(`✅ Rendered ${players.length} players on board`);
+        } else if ((msg.event === "turn_update") || (msg.type === "TURN_UPDATE")) {
+            const turnId = msg.current_turn_id;
+            if (turnId) {
+                window.currentTurnId = turnId;
+                renderCurrentTurn(window.currentPlayers || [], turnId);
+                renderPlayers(window.currentPlayers || []);
+            }
         } else if (msg.type === "UPDATE_POSITIONS" && Array.isArray(msg.players)) {
             log(`📍 Received position update for ${msg.players.length} players: ${JSON.stringify(msg.players)}`);
             window.currentPlayers = msg.players;
@@ -198,8 +209,8 @@ function renderPlayers(players) {
         return;
     }
 
-    // Sort players by join order (using their IDs which are UUIDs)
-    const sortedPlayers = [...players].sort((a, b) => a.id.localeCompare(b.id));
+    // Keep server-provided order (join order from backend)
+    const sortedPlayers = players;
     
     for (const p of sortedPlayers) {
         const row = document.createElement('div');
@@ -229,6 +240,15 @@ function renderPlayers(players) {
             label.textContent = p.name || 'Unknown Player';
         }
 
+        // Mark whose turn it is
+        const isTurn = window.currentTurnId && p.id === window.currentTurnId;
+        if (isTurn) {
+            const turnBadge = document.createElement('span');
+            turnBadge.className = 'turn-badge';
+            turnBadge.textContent = (p.id === window.playerId) ? 'Your turn' : 'Turn';
+            label.appendChild(turnBadge);
+        }
+
         // Add "You" indicator if this is the current player
         if (p.id === window.playerId) {
             const youBadge = document.createElement('span');
@@ -248,6 +268,19 @@ function renderPlayers(players) {
     }
     
     log(`✅ Updated player list with ${players.length} players`);
+}
+
+function renderCurrentTurn(players, currentTurnId) {
+    const el = document.getElementById("currentTurn");
+    if (!el) return;
+    const cur = (players || []).find(p => p.id === currentTurnId);
+    if (cur) {
+        el.textContent = `${cur.name}'s turn`;
+    } else if (currentTurnId) {
+        el.textContent = `Player's turn`;
+    } else {
+        el.textContent = `Waiting to start…`;
+    }
 }
 
 
