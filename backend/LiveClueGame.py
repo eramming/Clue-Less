@@ -1,4 +1,5 @@
 from Board import Board
+from BoardSpace import Passageway, RoomSpace
 from Player import Player
 import random
 from typing import List, override, Tuple, Union
@@ -175,6 +176,110 @@ class LiveClueGame(ClueGame):
             except Exception as e:
                 LOG.warning(f"Failed to send hand to {player.name}: {e}")
 
+    def get_valid_moves(self, player_id: str) -> List[Tuple[int, int]]:
+        """
+        Calculate valid moves for a player based on Clue-Less rules:
+        - From room: can move to adjacent unblocked hallways OR secret passage
+        - From hallway: MUST move to one of the two adjacent rooms
+        - Track if player was moved by suggestion (can stay in room)
+        """
+        if not self.board or player_id not in self.board.p_locs:
+            return []
+        
+        r, c = self.board.p_locs[player_id]
+        valid_moves = []
+        
+        # Check if current position is a room or hallway
+        is_room = (r % 2 == 0) and (c % 2 == 0)
+        is_hallway = (r % 2 == 0) != (c % 2 == 0)
+        
+        if is_room:
+            # From ROOM: can move to adjacent hallways (if not blocked) or secret passage
+            # Check all 4 adjacent hallways
+            for dr, dc in [(-1, 0), (1, 0), (0, -1), (0, 1)]:
+                nr, nc = r + dr, c + dc
+                if 0 <= nr < self.board.board_height and 0 <= nc < self.board.board_width:
+                    space = self.board.board[nr, nc]
+                    # Check if it's a hallway and not blocked
+                    if isinstance(space, Passageway) and space.player is None:
+                        valid_moves.append((nr, nc))
+            
+            # Check for secret passages (diagonal opposite corners)
+            secret_passages = {
+                (0, 0): (4, 4),  # Study <-> Kitchen
+                (4, 4): (0, 0),
+                (0, 4): (4, 0),  # Lounge <-> Conservatory
+                (4, 0): (0, 4),
+            }
+            if (r, c) in secret_passages:
+                valid_moves.append(secret_passages[(r, c)])
+        
+        elif is_hallway:
+            # From HALLWAY: MUST move to one of the two adjacent rooms
+            # Hallways connect two rooms in one direction
+            if r % 2 == 1:  # vertical hallway (connects rooms above and below)
+                for dr in [-1, 1]:
+                    nr = r + dr
+                    if 0 <= nr < self.board.board_height:
+                        valid_moves.append((nr, c))
+            else:  # horizontal hallway (connects rooms left and right)
+                for dc in [-1, 1]:
+                    nc = c + dc
+                    if 0 <= nc < self.board.board_width:
+                        valid_moves.append((r, nc))
+        
+        return valid_moves
+    
+    def move_player(self, player_id: str, target_pos: Tuple[int, int]) -> bool:
+        """
+        Move a player to target position if valid.
+        Returns True if move succeeded, False otherwise.
+        """
+        if not self.board or player_id not in self.board.p_locs:
+            LOG.warning(f"Cannot move player {player_id}: not on board")
+            return False
+        
+        valid_moves = self.get_valid_moves(player_id)
+        if target_pos not in valid_moves:
+            LOG.warning(f"Invalid move for {player_id}: {target_pos} not in {valid_moves}")
+            return False
+        
+        # Get current position
+        old_r, old_c = self.board.p_locs[player_id]
+        new_r, new_c = target_pos
+        
+        # Find the player object
+        player_obj = None
+        for p in self.players:
+            if p.id == player_id:
+                player_obj = p
+                break
+        
+        if not player_obj:
+            LOG.error(f"Player object not found for {player_id}")
+            return False
+        
+        # Remove player from old location
+        old_space = self.board.board[old_r, old_c]
+        if isinstance(old_space, Passageway):
+            old_space.player = None
+        elif isinstance(old_space, RoomSpace):
+            if player_obj in old_space.players:
+                old_space.players.remove(player_obj)
+        
+        # Add player to new location
+        new_space = self.board.board[new_r, new_c]
+        if isinstance(new_space, Passageway):
+            new_space.player = player_obj
+        elif isinstance(new_space, RoomSpace):
+            new_space.add_player(player_obj)
+        
+        # Update position tracking
+        self.board.p_locs[player_id] = (new_r, new_c)
+        
+        LOG.info(f"Moved player {player_obj.name} from ({old_r},{old_c}) to ({new_r},{new_c})")
+        return True
+    
     # TODO: Generate the valid new position based off the player's current position.
     def generate_movement_options(self, player: Player) -> List[Tuple]:
         raise NotImplementedError()

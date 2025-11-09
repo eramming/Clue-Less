@@ -125,6 +125,30 @@ def list_players(game_id: str):
             entry["pos"] = {"r": int(r), "c": int(c)}
         out.append(entry)
     return out
+
+
+@app.get("/game/{game_id}/valid_moves/{player_id}")
+def get_valid_moves(game_id: str, player_id: str):
+    """Return valid moves for a player."""
+    game = state.get_game(game_id)
+    if not game:
+        return {"error": "Game not found"}
+    
+    # Check if it's the player's turn
+    current_turn_id = getattr(game, "get_current_turn_id", lambda: None)()
+    if current_turn_id != player_id:
+        return {"valid_moves": [], "reason": "Not your turn"}
+    
+    # Get valid moves
+    try:
+        valid_moves = game.get_valid_moves(player_id)
+        return {
+            "valid_moves": [{"r": int(r), "c": int(c)} for r, c in valid_moves],
+            "current_position": {"r": int(game.board.p_locs[player_id][0]), "c": int(game.board.p_locs[player_id][1])} if player_id in game.board.p_locs else None
+        }
+    except Exception as e:
+        LOG.error(f"Error getting valid moves for {player_id}: {e}")
+        return {"error": str(e)}
  
  
 @app.websocket("/ws/{game_id}/{player_id}")
@@ -208,6 +232,85 @@ async def websocket_endpoint(websocket: WebSocket, game_id: str, player_id: str)
                     "player": player_id,
                     "text": text
                 })
+            
+            elif command == "MOVE":
+                # Handle player movement
+                try:
+                    # Verify it's this player's turn
+                    current_turn_id = game.get_current_turn_id()
+                    if current_turn_id != player_id:
+                        LOG.warning(f"Player {player_id} tried to move but it's {current_turn_id}'s turn")
+                        await websocket.send_json({
+                            "event": "move_error",
+                            "error": "Not your turn"
+                        })
+                        continue
+                    
+                    # Get target position from payload
+                    target_r = payload.get("r")
+                    target_c = payload.get("c")
+                    if target_r is None or target_c is None:
+                        LOG.warning(f"Invalid MOVE payload from {player_id}: {payload}")
+                        await websocket.send_json({
+                            "event": "move_error",
+                            "error": "Missing target coordinates"
+                        })
+                        continue
+                    
+                    target_pos = (int(target_r), int(target_c))
+                    
+                    # Get valid moves for this player
+                    valid_moves = game.get_valid_moves(player_id)
+                    if target_pos not in valid_moves:
+                        LOG.warning(f"Invalid move from {player_id}: {target_pos} not in {valid_moves}")
+                        await websocket.send_json({
+                            "event": "move_error",
+                            "error": f"Invalid move. Valid moves: {valid_moves}"
+                        })
+                        continue
+                    
+                    # Execute the move
+                    if game.move_player(player_id, target_pos):
+                        LOG.info(f"Player {player_id} moved to {target_pos}")
+                        
+                        # Get updated player positions
+                        players_out = []
+                        for p in game.get_players():
+                            entry = {"id": p.id, "name": p.name}
+                            if p.id in game.board.p_locs:
+                                r, c = game.board.p_locs[p.id]
+                                entry["pos"] = {"r": int(r), "c": int(c)}
+                            players_out.append(entry)
+                        
+                        # Broadcast updated positions to all players
+                        await state.broadcast(game_id, {
+                            "event": "game_state_update",
+                            "game_state": {"players": players_out}
+                        })
+                        
+                        # Auto-advance turn after successful move
+                        players = game.get_players()
+                        if players:
+                            cur_idx = getattr(game, "current_turn_index", 0)
+                            cur_idx = (cur_idx + 1) % len(players)
+                            setattr(game, "current_turn_index", cur_idx)
+                            order = [{"id": p.id, "name": p.name} for p in players]
+                            current_id = players[cur_idx].id
+                            turn_payload = {"event": "turn_update", "current_turn_id": current_id, "order": order}
+                            await state.broadcast(game_id, turn_payload)
+                            LOG.info(f"Turn advanced to {current_id}")
+                    else:
+                        await websocket.send_json({
+                            "event": "move_error",
+                            "error": "Move failed"
+                        })
+                except Exception as e:
+                    LOG.error(f"MOVE handling failed: {e}")
+                    await websocket.send_json({
+                        "event": "move_error",
+                        "error": str(e)
+                    })
+            
             elif command == "END_TURN":
                 # advance to next player's turn following join order
                 try:

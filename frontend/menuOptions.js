@@ -1,5 +1,5 @@
 import { log } from "./utilities.js";
-import { renderBoard, renderPlayersOnBoard } from "./renderBoard.js";
+import { renderBoard, renderPlayersOnBoard, highlightValidMoves } from "./renderBoard.js";
 import { GameCommand } from "./enums.js";
 
 export async function joinGame() {
@@ -148,6 +148,7 @@ async function joinGameHelper(gameId, playerName) {
             if (msg.game_state.current_turn_id) {
                 window.currentTurnId = msg.game_state.current_turn_id;
                 renderCurrentTurn(players, window.currentTurnId);
+                highlightValidMoves(); // Update valid move highlights
             }
             renderPlayers(players); // Update player list
             renderPlayersOnBoard(players); // Update board
@@ -158,6 +159,7 @@ async function joinGameHelper(gameId, playerName) {
                 window.currentTurnId = turnId;
                 renderCurrentTurn(window.currentPlayers || [], turnId);
                 renderPlayers(window.currentPlayers || []);
+                highlightValidMoves(); // Update valid move highlights
             }
         } else if (msg.type === "UPDATE_POSITIONS" && Array.isArray(msg.players)) {
             log(`📍 Received position update for ${msg.players.length} players: ${JSON.stringify(msg.players)}`);

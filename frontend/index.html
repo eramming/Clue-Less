@@ -77,6 +77,21 @@
       border-radius: 6px;
       position: relative;
       overflow: hidden;
+      transition: all 0.2s ease;
+    }
+
+    .cell.valid-move {
+      background-color: #3a4a2a;
+      border: 2px solid #7fc241;
+      cursor: pointer;
+      box-shadow: 0 0 10px rgba(127, 194, 65, 0.3);
+    }
+
+    .cell.valid-move:hover {
+      background-color: #4a5a3a;
+      border-color: #9fd961;
+      box-shadow: 0 0 15px rgba(127, 194, 65, 0.5);
+      transform: scale(1.05);
     }
 
     .room-label {

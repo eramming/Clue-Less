@@ -19,6 +19,10 @@ export function renderBoard() {
             cell.className = "cell";
             cell.dataset.r = r;
             cell.dataset.c = c;
+            
+            // Add click handler for moves
+            cell.addEventListener('click', () => handleCellClick(r, c));
+            
             // Add room names based on the position
             if ((r % 2 === 0) && (c % 2 === 0)) {
                 const roomMap = {
@@ -42,6 +46,83 @@ export function renderBoard() {
             }
             boardDiv.appendChild(cell);
         }
+    }
+}
+
+async function handleCellClick(r, c) {
+    const playerId = window.playerId;
+    const gameId = window.gameId;
+    const ws = window.ws;
+    
+    if (!playerId || !gameId || !ws || ws.readyState !== WebSocket.OPEN) {
+        console.log("Not connected to game");
+        return;
+    }
+    
+    // Check if it's this player's turn
+    if (window.currentTurnId !== playerId) {
+        console.log("Not your turn");
+        return;
+    }
+    
+    // Check if this cell is a valid move
+    const validMoves = window.validMoves || [];
+    const isValid = validMoves.some(move => move.r === r && move.c === c);
+    
+    if (!isValid) {
+        console.log(`Cell (${r}, ${c}) is not a valid move`);
+        return;
+    }
+    
+    // Send move command
+    console.log(`Attempting to move to (${r}, ${c})`);
+    ws.send(JSON.stringify({
+        command: "MOVE",
+        payload: { r, c }
+    }));
+}
+
+export async function highlightValidMoves() {
+    const playerId = window.playerId;
+    const gameId = window.gameId;
+    
+    if (!playerId || !gameId) {
+        return;
+    }
+    
+    // Clear previous highlights
+    document.querySelectorAll('.cell.valid-move').forEach(cell => {
+        cell.classList.remove('valid-move');
+    });
+    
+    // Only highlight if it's this player's turn
+    if (window.currentTurnId !== playerId) {
+        window.validMoves = [];
+        return;
+    }
+    
+    try {
+        const res = await fetch(`/game/${gameId}/valid_moves/${playerId}`);
+        const data = await res.json();
+        
+        if (data.valid_moves && Array.isArray(data.valid_moves)) {
+            window.validMoves = data.valid_moves;
+            
+            // Highlight each valid move cell
+            for (const move of data.valid_moves) {
+                const cell = document.querySelector(`.cell[data-r="${move.r}"][data-c="${move.c}"]`);
+                if (cell) {
+                    cell.classList.add('valid-move');
+                }
+            }
+            
+            console.log(`Highlighted ${data.valid_moves.length} valid moves`);
+        } else {
+            window.validMoves = [];
+        }
+    } catch (e) {
+        console.error(`Failed to fetch valid moves: ${e}`);
+        window.validMoves = [];
     }
 }
 
