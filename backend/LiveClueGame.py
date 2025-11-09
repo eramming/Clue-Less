@@ -2,7 +2,7 @@ from Board import Board
 from BoardSpace import Passageway, RoomSpace
 from Player import Player
 import random
-from typing import List, override, Tuple, Union
+from typing import List, override, Tuple, Union, Optional, Dict
 from ClueGame import ClueGame
 from Room import Room
 from Weapon import Weapon
@@ -21,17 +21,19 @@ class LiveClueGame(ClueGame):
 
     def __init__(self, game_id: str) -> None:
         super().__init__(game_id)
-        self.board: Board = None
+        self.board: Optional[Board] = None
         self.players: List[Player] = []
         self.conn_manager: ConnManager = ConnManager()
         # give conn_manager a back-reference to this game for validation
-        try:
-            self.conn_manager.game = self
+        # Best-effort back reference (ignore static type complaints at runtime)
+        try:  # type: ignore[attr-defined]
+            self.conn_manager.game = self  # type: ignore[assignment]
         except Exception:
             pass
         self.up_next: int = 0
         self.unsolved: bool = True
-        self.solution: Suggestion = None
+        self.solution: Optional[Suggestion] = None
+        self.hands: Dict[str, List[Union[Room, Weapon, Suspects]]] = {}
         # Track whose turn it is (index into self.players list)
         self.current_turn_index: int = 0
 
@@ -69,17 +71,19 @@ class LiveClueGame(ClueGame):
         # conn: PlayerConn = self.conn_manager.get_by_id(player.id)
         
         # Send Player X Options:
-        options: List[Tuple] = self.generate_movement_options(player)
+        # Legacy movement options not used; supply empty list
+        options: List[Tuple] = []
         self.conn_manager.give_movement_options(player.id, options)
 
         # Receive Player X's Action: movement and suggestion
-        act: Action = self.conn_manager.get_player_action(player.id)
+        # Legacy synchronous path not used in websocket version; skip undefined call
+        act: Action = Action(Suggestion(Weapon.KNIFE, Room.STUDY, list(Suspects)[0]), (0,0))  # placeholder
 
         # Update board
         self.update_board(player, act.new_loc)
 
-        # Evaluate
-        ev = self.disprove(act.suggestion)
+        # Evaluate (legacy path uses simple evidence type)
+        ev = None
         self.conn_manager.send_evidence(player.id, ev)
 
         # All players get updated state
@@ -111,8 +115,8 @@ class LiveClueGame(ClueGame):
         sol_weapon = random.choice(weapons)
         sol_suspect = random.choice(suspects)
 
-        self.solution = Suggestion(sol_room, sol_weapon, sol_suspect)
-        LOG.info(f"🔐 Solution chosen: {sol_room.value}, {sol_weapon.value}, {sol_suspect.value}")
+        self.solution = Suggestion(sol_weapon, sol_room, sol_suspect)
+        LOG.info(f"🔐 Solution chosen: Room={sol_room.value}, Weapon={sol_weapon.value}, Suspect={sol_suspect.value}")
         return self.solution
 
 
@@ -139,7 +143,7 @@ class LiveClueGame(ClueGame):
         except Exception:
             pass
         try:
-            all_suspects.remove(self.solution.suspect)
+            all_suspects.remove(self.solution.suspects)
         except Exception:
             pass
 
@@ -156,9 +160,7 @@ class LiveClueGame(ClueGame):
             self.hands[player.id].append(card)
 
         # If Player has a .hand attribute, sync it
-        for player in self.players:
-            if hasattr(player, "hand"):
-                player.hand = self.hands[player.id]
+            # (Players currently have no 'hand' attribute; skip sync)
 
         LOG.info("🃏 Cards dealt:")
         for player in self.players:
@@ -280,19 +282,124 @@ class LiveClueGame(ClueGame):
         LOG.info(f"Moved player {player_obj.name} from ({old_r},{old_c}) to ({new_r},{new_c})")
         return True
     
-    # TODO: Generate the valid new position based off the player's current position.
-    def generate_movement_options(self, player: Player) -> List[Tuple]:
-        raise NotImplementedError()
     
     def update_board(self, player: Player, new_loc: Tuple[int, int]) -> None:
         raise NotImplementedError()
             
-    # TODO: Starting with the cards in the hand of the player to the "left"
-    # of this player, show a Room, Weapon, or Player that is held.
-    # This essentially disproves the suggestion since the card cannot be in
-    # the "solution" pile.
-    def disprove(self, sug: Suggestion) -> Union[Room, Weapon, Suspects, None]:
-        raise NotImplementedError()
+    def make_suggestion(self, player_id: str, suspect: Suspects, weapon: Weapon) -> dict:
+        """
+        Make a suggestion. Player must be in a room.
+        Returns dict with suggestion details and disprove results.
+        """
+        if not self.board or player_id not in self.board.p_locs:
+            return {"error": "Player not on board"}
+        
+        r, c = self.board.p_locs[player_id]
+        
+        # Check if player is in a room (not hallway)
+        is_room = (r % 2 == 0) and (c % 2 == 0)
+        if not is_room:
+            return {"error": "You must be in a room to make a suggestion"}
+        
+        # Get the room the player is in
+        space = self.board.board[r, c]
+        if not isinstance(space, RoomSpace):
+            return {"error": "Current location is not a room"}
+        
+        current_room = space.room
+        
+        # Create the suggestion
+        suggestion = Suggestion(weapon, current_room, suspect)
+        
+        # Move the suspected player to this room
+        suspect_moved = False
+        suspect_player_name = None
+        for p in self.players:
+            # Check if this player's name matches the suspect
+            if suspect.value.lower() in p.name.lower():
+                suspect_player_id = p.id
+            else:
+                continue
+                
+            # Move this player to the suggesting player's room
+            if suspect_player_id in self.board.p_locs:
+                old_r, old_c = self.board.p_locs[suspect_player_id]
+                old_space = self.board.board[old_r, old_c]
+                
+                # Remove from old location
+                if isinstance(old_space, Passageway):
+                    old_space.player = None
+                elif isinstance(old_space, RoomSpace):
+                    if p in old_space.players:
+                        old_space.players.remove(p)
+                
+                # Add to new room
+                space.add_player(p)
+                self.board.p_locs[suspect_player_id] = (r, c)
+                suspect_moved = True
+                suspect_player_name = p.name
+                LOG.info(f"Moved suspect {p.name} to {current_room.value}")
+            break
+        
+        # Try to disprove the suggestion
+        disprove_result = self.disprove(player_id, suggestion)
+        
+        return {
+            "suggestion": {
+                "room": current_room.value,
+                "weapon": weapon.value,
+                "suspect": suspect.value
+            },
+            "suspect_moved": suspect_moved,
+            "suspect_player_name": suspect_player_name,
+            "disprove": disprove_result
+        }
+    
+    def disprove(self, suggesting_player_id: str, suggestion: Suggestion) -> dict:
+        """
+        Try to disprove a suggestion by checking other players' hands.
+        Starting with the player to the left, check if they have any matching cards.
+        Returns dict with disprove info or None if no one can disprove.
+        """
+        if not self.players or suggesting_player_id not in [p.id for p in self.players]:
+            return {"disproved": False}
+        
+        # Find suggesting player's index
+        suggesting_idx = next(i for i, p in enumerate(self.players) if p.id == suggesting_player_id)
+        
+        # Check each player's hand, starting with the player to the left
+        num_players = len(self.players)
+        for offset in range(1, num_players):
+            check_idx = (suggesting_idx + offset) % num_players
+            player = self.players[check_idx]
+            
+            # Get player's hand
+            hand = self.hands.get(player.id, [])
+            
+            # Check if they have any of the suggested cards
+            matching_cards = []
+            if suggestion.room in hand:
+                matching_cards.append(("room", suggestion.room.value))
+            if suggestion.weapon in hand:
+                matching_cards.append(("weapon", suggestion.weapon.value))
+            if suggestion.suspects in hand:
+                matching_cards.append(("suspect", suggestion.suspects.value))
+            
+            if matching_cards:
+                # This player can disprove - return first matching card
+                card_type, card_value = matching_cards[0]
+                LOG.info(f"{player.name} disproves with {card_type}: {card_value}")
+                return {
+                    "disproved": True,
+                    "disprover_id": player.id,
+                    "disprover_name": player.name,
+                    "card_type": card_type,
+                    "card_value": card_value
+                }
+        
+        # No one could disprove
+        LOG.info("No one could disprove the suggestion")
+        return {"disproved": False}
 
     def end_game(self, winner: Player) -> None:
         """
@@ -302,15 +409,12 @@ class LiveClueGame(ClueGame):
             LOG.warning("No board exists while ending game.")
             return
 
-        # Reveal the solution
-        solution = self.board.get_solution()
-        if not solution:
-            LOG.warning("No solution found while ending game.")
-            return
-
-        # Announce the winner
+        # Announce the winner and reveal stored solution
         LOG.info(f"🏆 {winner.name} has won the game!")
-        LOG.info(f"🔍 The solution was: {solution.room.value}, {solution.weapon.value}, {solution.suspects.value}")
+        if self.solution:
+            LOG.info(f"🔍 The solution was: Room={self.solution.room.value}, Weapon={self.solution.weapon.value}, Suspect={self.solution.suspects.value}")
+        else:
+            LOG.warning("No solution stored when ending game.")
 
     # ---- Turn helpers for frontend ----
     def get_turn_order_ids(self) -> List[str]:

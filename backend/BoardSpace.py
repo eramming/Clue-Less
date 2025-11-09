@@ -1,6 +1,6 @@
 from Weapon import Weapon
 from Player import Player
-from typing import List, Union
+from typing import List, Union, Optional
 from Room import Room
 
 
@@ -12,7 +12,7 @@ class Passageway(BoardSpace):
     
     def __init__(self) -> None:
         super().__init__()
-        self.player: Player = None
+        self.player: Optional[Player] = None
 
     def set_player(self, p: Player) -> None:
         self.player = p

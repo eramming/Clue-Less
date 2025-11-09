@@ -24,9 +24,19 @@ export const Room = Object.freeze({
 // This needs to reflect `backend/Weapon.py
 export const Weapon = Object.freeze({
   CANDLESTICK: "candlestick",
-  DAGGER: "dagger",
+  KNIFE: "knife",
   PIPE: "pipe",
   REVOLVER: "revolver",
   ROPE: "rope",
   WRENCH: "wrench"
+});
+
+// This needs to reflect `backend/Suspects.py
+export const Suspects = Object.freeze({
+  MISS_SCARLETT: "Miss Scarlett",
+  COLONEL_MUSTARD: "Colonel Mustard",
+  MRS_WHITE: "Mrs. White",
+  PROFESSOR_PLUM: "Professor Plum",
+  MRS_PEACOCK: "Mrs. Peacock",
+  MR_GREEN: "Mr. Green"
 });

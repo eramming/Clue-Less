@@ -2,6 +2,28 @@
 const BOARD_ROWS = 5;
 const BOARD_COLS = 5;
 
+// Generate unique, distinct colors for each player based on their index
+function getPlayerColor(index) {
+    // Predefined distinct colors for up to 6 players (classic Clue player count)
+    const distinctColors = [
+        '#e74c3c', // Red (Miss Scarlet)
+        '#3498db', // Blue (Mrs. Peacock)
+        '#2ecc71', // Green (Mr. Green)
+        '#9b59b6', // Purple (Professor Plum)
+        '#f39c12', // Orange (Colonel Mustard)
+        '#ecf0f1', // White (Mrs. White)
+    ];
+    
+    // If more than 6 players, generate evenly spaced hues
+    if (index < distinctColors.length) {
+        return distinctColors[index];
+    } else {
+        // Generate evenly spaced hues around the color wheel
+        const hue = (index * 360 / 12) % 360; // Divide circle into 12 segments
+        return `hsl(${hue}, 70%, 55%)`;
+    }
+}
+
 export function renderBoard() {
     const boardDiv = document.getElementById("board");
     if (!boardDiv) {
@@ -151,7 +173,8 @@ export function renderPlayersOnBoard(players) {
     }
   }
 
-  for (const p of players) {
+  for (let i = 0; i < players.length; i++) {
+    const p = players[i];
     // Skip if coordinates are still missing after normalization
     if (typeof p.x !== "number" || typeof p.y !== "number") {
       console.warn(`Skipping player ${p.name} - missing coordinates`, p);
@@ -175,25 +198,14 @@ export function renderPlayersOnBoard(players) {
     el.className = "player visible";
     el.textContent = p.name[0].toUpperCase();
     
-    // Generate consistent color from player ID
-    const color = colorFromId(p.id);
+    // Use player index for consistent, unique color
+    const color = getPlayerColor(i);
     el.style.backgroundColor = color;
     el.title = p.name;
     
     cell.appendChild(el);
     console.log(`✓ Placed ${p.name} at cell ${index}`);
   }
-}
-
-// Helper function to generate consistent color from ID
-function colorFromId(id) {
-  let h = 0;
-  for (let i = 0; i < id.length; i++) {
-    h = (h << 5) - h + id.charCodeAt(i);
-    h |= 0;
-  }
-  const hue = Math.abs(h) % 360;
-  return `hsl(${hue} 70% 50%)`;
 }
 
 export function clearBoardPlayers() {

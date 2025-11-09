@@ -1,6 +1,13 @@
 import { log } from "./utilities.js";
 import { renderBoard, renderPlayersOnBoard, highlightValidMoves } from "./renderBoard.js";
 import { GameCommand } from "./enums.js";
+import { initializeSuggestionModal, checkAndShowSuggestionOption, handleDisprovePrivate } from "./suggestions.js";
+
+// Helper: read a query param
+function getQueryParam(name) {
+    const params = new URLSearchParams(window.location.search);
+    return params.get(name);
+}
 
 export async function joinGame() {
     const gameIdInput = document.getElementById("gameId");
@@ -30,8 +37,18 @@ export async function createGame() {
         return;
     }
 
+    // Always surface status outside hidden gameArea
+    const statusEl = document.getElementById("status");
+    if (statusEl) statusEl.textContent = `Creating game as ${playerName}...`;
     log(`Creating game as ${playerName}...`);
-    const res = await fetch(`/game`, { method: "POST" });
+    let res;
+    try {
+        res = await fetch(`/game`, { method: "POST" });
+    } catch (e) {
+        log(`❌ Network error creating game: ${e}`);
+        if (statusEl) statusEl.textContent = `Create failed (network).`;
+        return;
+    }
 
     if (!res.ok) {
         const err = await res.json();
@@ -40,7 +57,8 @@ export async function createGame() {
     }
 
     const data = await res.json();
-    log(`✅ ${JSON.stringify(data)}`);
+    if (statusEl) statusEl.textContent = `Game created. Joining...`;
+    log(`✅ Created game: ${JSON.stringify(data)}`);
     joinGameHelper(data.game_id, playerName);
 }
 
@@ -55,7 +73,14 @@ async function joinGameHelper(gameId, playerName) {
 
     log(`Joining game ${gameId} as ${playerName}...`);
 
-    const res = await fetch(`/game/${gameId}/join?player_name=${playerName}`, { method: "POST" });
+    let res;
+    try {
+        res = await fetch(`/game/${gameId}/join?player_name=${playerName}`, { method: "POST" });
+    } catch (e) {
+        log(`❌ Network error joining game: ${e}`);
+        status.textContent = "Join failed (network).";
+        return;
+    }
 
     if (!res.ok) {
         const err = await res.json();
@@ -72,7 +97,24 @@ async function joinGameHelper(gameId, playerName) {
     startBtn.disabled = false;
     // Use the UUID returned by the server as the player identifier for the websocket
     const playerId = data.player_id;
-    const ws = new WebSocket(`ws://${location.host}/ws/${gameId}/${playerId}`);
+    // Allow overriding host via ?wsHost=host:port for remote players; default to current location.host
+    const overrideHost = getQueryParam('wsHost');
+    const targetHost = overrideHost || location.host;
+    // Build websocket URL with fallback logic: try wss on https, then fallback to ws if it fails (common on localhost without TLS)
+    const basePath = `/ws/${gameId}/${playerId}`;
+    const preferSecure = (location.protocol === 'https:');
+    let attemptedFallback = false;
+    let currentScheme = preferSecure ? 'wss' : 'ws';
+    let wsUrl = `${currentScheme}://${targetHost}${basePath}`;
+    log(`🔌 Connecting websocket: ${wsUrl}`);
+    let ws;
+    try {
+        ws = new WebSocket(wsUrl);
+    } catch (e) {
+        log(`❌ Failed to create WebSocket: ${e}`);
+        status.textContent = "WebSocket failed to initialize.";
+        return;
+    }
 
     // expose connection and playerName globally so index.html's startBtn handler can access them
     window.ws = ws;
@@ -80,8 +122,32 @@ async function joinGameHelper(gameId, playerName) {
     window.playerId = playerId;
     window.gameId = gameId;
 
+    // Make game area visible earlier so logs are seen
+    gameArea.style.display = "flex";
     ws.onopen = () => {
         status.textContent = `Connected to game ${gameId}`;
+        // Populate copy-friendly Game ID UI
+        const idInput = document.getElementById("gameIdDisplay");
+        const copyContainer = document.getElementById("gameIdCopyContainer");
+        const copyBtn = document.getElementById("copyGameIdBtn");
+        if (idInput) {
+            idInput.value = gameId;
+        }
+        if (copyContainer) {
+            copyContainer.style.display = 'flex';
+        }
+        if (copyBtn && idInput) {
+            copyBtn.onclick = async () => {
+                try {
+                    await navigator.clipboard.writeText(idInput.value);
+                    const prev = copyBtn.textContent;
+                    copyBtn.textContent = 'Copied!';
+                    setTimeout(() => copyBtn.textContent = prev, 1200);
+                } catch (e) {
+                    log(`⚠️ Copy failed: ${e}`);
+                }
+            };
+        }
         log("WebSocket connected.");
 
         // First show game area
@@ -136,12 +202,21 @@ async function joinGameHelper(gameId, playerName) {
         }, 100); // small delay to ensure DOM is updated
         // Attach keyboard handlers for arrow keys
         document.addEventListener('keydown', window._movementKeyHandler);
+        
+    // Initialize suggestion modal
+    initializeSuggestionModal();
     };
     ws.onmessage = (event) => {
         const msg = JSON.parse(event.data);
         log(`📨 Received message: ${JSON.stringify(msg)}`);
 
-        if (msg.event === "game_state_update" && msg.game_state?.players) {
+        if (msg.event === "game_notification") {
+            // Display game notifications prominently
+            displayGameNotification(msg.message, msg.type);
+        } else if (msg.event === "disprove_private") {
+            // Private disprove message for suggesting player
+            handleDisprovePrivate(msg.disprover_name, msg.card_type, msg.card_value);
+        } else if (msg.event === "game_state_update" && msg.game_state?.players) {
             const players = msg.game_state.players;
             log(`📍 Received game_state_update with ${players.length} players: ${JSON.stringify(players)}`);
             window.currentPlayers = players;
@@ -152,6 +227,7 @@ async function joinGameHelper(gameId, playerName) {
             }
             renderPlayers(players); // Update player list
             renderPlayersOnBoard(players); // Update board
+            checkAndShowSuggestionOption(); // Check if player can make suggestion
             log(`✅ Rendered ${players.length} players on board`);
         } else if ((msg.event === "turn_update") || (msg.type === "TURN_UPDATE")) {
             const turnId = msg.current_turn_id;
@@ -159,6 +235,7 @@ async function joinGameHelper(gameId, playerName) {
                 window.currentTurnId = turnId;
                 renderCurrentTurn(window.currentPlayers || [], turnId);
                 renderPlayers(window.currentPlayers || []);
+                checkAndShowSuggestionOption(); // Check if player can make suggestion
                 highlightValidMoves(); // Update valid move highlights
             }
         } else if (msg.type === "UPDATE_POSITIONS" && Array.isArray(msg.players)) {
@@ -184,15 +261,83 @@ async function joinGameHelper(gameId, playerName) {
         }
         };
 
+    ws.onerror = (e) => {
+        const msg = (e && e.message) ? e.message : String(e);
+        log(`❌ WebSocket error on ${currentScheme.toUpperCase()}: ${msg}`);
+        // Helpful hint when using loopback host
+        const hostName = (targetHost || '').split(':')[0];
+        if (hostName === '127.0.0.1' || hostName === 'localhost') {
+            log("ℹ️ You're connecting to a loopback host. Remote players won't be able to connect. Share your LAN IP or add ?wsHost=<server-ip:port> to the URL.");
+        }
+        // Fallback: if we tried wss first and haven't fallen back yet, try ws once (useful when backend has no TLS like dev on localhost)
+        if (!attemptedFallback && currentScheme === 'wss') {
+            attemptedFallback = true;
+            try {
+                const prevOnOpen = ws.onopen;
+                const prevOnMessage = ws.onmessage;
+                const prevOnError = ws.onerror;
+                const prevOnClose = ws.onclose;
+                currentScheme = 'ws';
+                const fallbackUrl = `${currentScheme}://${targetHost}${basePath}`;
+                log(`↩️ Retrying websocket with insecure scheme: ${fallbackUrl}`);
+                const newSocket = new WebSocket(fallbackUrl);
+                // Rebind handlers to the new socket using saved references
+                newSocket.onopen = prevOnOpen;
+                newSocket.onmessage = prevOnMessage;
+                newSocket.onerror = prevOnError;
+                newSocket.onclose = prevOnClose;
+                // Replace global reference
+                ws = newSocket;
+                window.ws = newSocket;
+                // Ensure UI shows connection attempt
+                gameArea.style.display = "flex";
+                status.textContent = `Connecting to game ${gameId}...`;
+                return; // exit early, new handlers will take over
+            } catch (err) {
+                log(`❌ WebSocket fallback failed: ${err}`);
+            }
+        }
+        status.textContent = "WebSocket error.";
+    };
     ws.onclose = () => {
         status.textContent = "Disconnected";
         log("🔌 WebSocket closed.");
         gameArea.style.display = "none";
+        // Hide copy UI
+        const copyContainer = document.getElementById("gameIdCopyContainer");
+        const idInput = document.getElementById("gameIdDisplay");
+        if (copyContainer) copyContainer.style.display = 'none';
+        if (idInput) idInput.value = '';
         if (window._movementKeyHandler) {
             document.removeEventListener('keydown', window._movementKeyHandler);
             window._movementKeyHandler = null;
         }
     };
+
+    // Helper to rebind handlers when falling back
+    function bindWsHandlers() { /* no-op retained for backward compat */ }
+}
+
+// Generate unique, distinct colors for each player based on their index
+function getPlayerColor(index) {
+    // Predefined distinct colors for up to 6 players (classic Clue player count)
+    const distinctColors = [
+        '#e74c3c', // Red (Miss Scarlet)
+        '#3498db', // Blue (Mrs. Peacock)
+        '#2ecc71', // Green (Mr. Green)
+        '#9b59b6', // Purple (Professor Plum)
+        '#f39c12', // Orange (Colonel Mustard)
+        '#ecf0f1', // White (Mrs. White)
+    ];
+    
+    // If more than 6 players, generate evenly spaced hues
+    if (index < distinctColors.length) {
+        return distinctColors[index];
+    } else {
+        // Generate evenly spaced hues around the color wheel
+        const hue = (index * 360 / 12) % 360; // Divide circle into 12 segments
+        return `hsl(${hue}, 70%, 55%)`;
+    }
 }
 
 function renderPlayers(players) {
@@ -214,21 +359,18 @@ function renderPlayers(players) {
     // Keep server-provided order (join order from backend)
     const sortedPlayers = players;
     
-    for (const p of sortedPlayers) {
+    for (let i = 0; i < sortedPlayers.length; i++) {
+        const p = sortedPlayers[i];
         const row = document.createElement('div');
         row.className = 'player-row';
         row.dataset.playerId = p.id;  // Store player ID for potential updates
 
-        // Create color swatch
+        // Create color swatch with unique color based on player index
         const sw = document.createElement('span');
         sw.className = 'player-swatch';
-        function colorFromId(id) {
-            let h = 0;
-            for (let i = 0; i < id.length; i++) { h = (h << 5) - h + id.charCodeAt(i); h |= 0; }
-            const hue = Math.abs(h) % 360;
-            return `hsl(${hue} 70% 50%)`;
-        }
-        sw.style.backgroundColor = colorFromId(p.id);
+        
+        // Assign unique color based on player index (not ID hash)
+        sw.style.backgroundColor = getPlayerColor(i);
         
         // Create name label with position info
         const label = document.createElement('span');
@@ -282,6 +424,61 @@ function renderCurrentTurn(players, currentTurnId) {
         el.textContent = `Player's turn`;
     } else {
         el.textContent = `Waiting to start…`;
+    }
+}
+
+function displayGameNotification(message, type = "info") {
+    const logDiv = document.getElementById("log");
+    if (!logDiv) return;
+    
+    const entry = document.createElement("div");
+    entry.style.padding = "6px 10px";
+    entry.style.marginBottom = "4px";
+    entry.style.borderLeft = "3px solid";
+    entry.style.borderRadius = "4px";
+    entry.style.animation = "fadeIn 0.3s ease-in";
+    
+    // Style based on notification type
+    switch(type) {
+        case "move":
+            entry.style.borderColor = "#7fc241";
+            entry.style.backgroundColor = "#2a3a1a";
+            break;
+        case "turn_start":
+        case "turn_change":
+            entry.style.borderColor = "#f0d90a";
+            entry.style.backgroundColor = "#3a3a1a";
+            break;
+        case "game_start":
+            entry.style.borderColor = "#4a9eff";
+            entry.style.backgroundColor = "#1a2a3a";
+            break;
+        case "player_join":
+            entry.style.borderColor = "#9a6eff";
+            entry.style.backgroundColor = "#2a1a3a";
+            break;
+        case "suggestion":
+            entry.style.borderColor = "#ff9a4a";
+            entry.style.backgroundColor = "#3a2a1a";
+            break;
+        case "disprove":
+            entry.style.borderColor = "#ff4a4a";
+            entry.style.backgroundColor = "#3a1a1a";
+            break;
+        default:
+            entry.style.borderColor = "#888";
+            entry.style.backgroundColor = "#222";
+    }
+    
+    entry.textContent = message;
+    logDiv.appendChild(entry);
+    
+    // Auto-scroll to bottom
+    logDiv.scrollTop = logDiv.scrollHeight;
+    
+    // Keep log manageable (max 100 entries)
+    while (logDiv.children.length > 100) {
+        logDiv.removeChild(logDiv.firstChild);
     }
 }
 
