@@ -164,19 +164,28 @@ class LiveClueGame(ClueGame):
 
         LOG.info("🃏 Cards dealt:")
         for player in self.players:
-            card_names = [getattr(c, "name", str(c)) for c in self.hands[player.id]]
+            card_names = [getattr(c, "value", str(c)) for c in self.hands[player.id]]
             LOG.info(f"  {player.name}: {card_names}")
             try:
-                self.conn_manager.send_private_message(
-                    player.id,
-                    {
-                        "type": "PLAYER_HAND",
-                        "hand": card_names
+                # Include solution for debugging in frontend console
+                message = {
+                    "type": "PLAYER_HAND",
+                    "hand": card_names
+                }
+                if self.solution:
+                    message["solution"] = {
+                        "room": self.solution.room.value,
+                        "weapon": self.solution.weapon.value,
+                        "suspect": self.solution.suspects.value
                     }
-                )
+                self.conn_manager.send_private_message(player.id, message)
                 LOG.info(f"🖐️ Sent hand to {player.name}: {card_names}")
             except Exception as e:
                 LOG.warning(f"Failed to send hand to {player.name}: {e}")
+        
+        # Debug: Log the solution
+        if self.solution:
+            LOG.info(f"🔍 DEBUG - Solution: Room={self.solution.room.value}, Weapon={self.solution.weapon.value}, Suspect={self.solution.suspects.value}")
 
     def get_valid_moves(self, player_id: str) -> List[Tuple[int, int]]:
         """

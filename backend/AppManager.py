@@ -30,6 +30,16 @@ class AppManager:
         game.add_player(p)
         LOG.info(f"Added player {name} (ID: {p.id}) to game {game_id}")
 
+        # Re-deal cards to all players whenever someone joins
+        try:
+            if not hasattr(game, "solution") or game.solution is None:
+                LOG.info(f"Generating solution for game {game_id}")
+                game.solution = game._generate_rand_soln()
+            LOG.info(f"Re-dealing cards to all players in game {game_id}")
+            game._deal_cards()
+        except Exception as e:
+            LOG.error(f"Error dealing cards: {str(e)}")
+
         # Initialize board if it doesn't exist, or update existing board for new player
         try:
             if getattr(game, "board", None) is None:

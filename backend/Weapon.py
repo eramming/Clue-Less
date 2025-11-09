@@ -2,7 +2,7 @@ from enum import Enum
 
 class Weapon(Enum):
     CANDLESTICK = "candlestick"
-    KNIFE = "knife"
+    DAGGER = "dagger"
     PIPE = "pipe"
     REVOLVER = "revolver"
     ROPE = "rope"

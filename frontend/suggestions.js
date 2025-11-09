@@ -17,10 +17,8 @@ const ROOM_POSITIONS = {
 };
 
 export function initializeSuggestionModal() {
-    // Prevent double-initialization (e.g., reconnects)
-    if (window.__suggestionInitDone) {
-        return;
-    }
+    // Always re-initialize to avoid stale/invalid options
+    window.__suggestionInitDone = false;
     const modal = document.getElementById("suggestionModal");
     const suspectSelect = document.getElementById("suspectSelect");
     const weaponSelect = document.getElementById("weaponSelect");
@@ -36,9 +34,12 @@ export function initializeSuggestionModal() {
     // Helper to clear and keep placeholder (first option with empty value)
     function resetSelect(sel) {
         if (!sel) return;
-        const placeholder = sel.querySelector('option[value=""]');
+        // Always keep a single placeholder
         sel.innerHTML = '';
-        if (placeholder) sel.appendChild(placeholder);
+        const placeholder = document.createElement('option');
+        placeholder.value = '';
+        placeholder.textContent = sel.id && sel.id.includes('Suspect') ? '-- Select Suspect --' : '-- Select Weapon --';
+        sel.appendChild(placeholder);
     }
 
     // Helper to add a fresh option element
@@ -54,7 +55,6 @@ export function initializeSuggestionModal() {
     const suspectsEnum = Enums.Suspects && typeof Enums.Suspects === 'object' ? Enums.Suspects : {};
     const suspects = Object.values(suspectsEnum);
     if (!suspects.length) {
-        // Fallback list if enums failed to load
         suspects.push(
             "Miss Scarlett",
             "Colonel Mustard",
@@ -74,7 +74,7 @@ export function initializeSuggestionModal() {
         log("⚠️ Weapon enum missing; using fallback list");
     }
 
-    // Reset selects before populating (idempotent init)
+    // Always reset selects before populating (prevents duplicates and stale values)
     resetSelect(suspectSelect);
     resetSelect(weaponSelect);
     resetSelect(pSus);
@@ -106,8 +106,19 @@ export function initializeSuggestionModal() {
         submitBtn.onclick = () => {
             const suspect = suspectSelect.value;
             const weapon = weaponSelect.value;
+            // Defensive: only allow valid enums (extra hard filter)
             if (!suspect || !weapon) {
                 alert("Please select both a suspect and a weapon");
+                return;
+            }
+            if (!suspects.includes(suspect)) {
+                alert("Invalid suspect selected. Please reload the page.");
+                console.warn("Blocked invalid suspect:", suspect, suspects);
+                return;
+            }
+            if (!weapons.includes(weapon)) {
+                alert("Invalid weapon selected. Please reload the page.");
+                console.warn("Blocked invalid weapon:", weapon, weapons);
                 return;
             }
             if (window.ws && window.ws.readyState === WebSocket.OPEN) {
@@ -131,6 +142,16 @@ export function initializeSuggestionModal() {
                 alert("Please select both a suspect and a weapon");
                 return;
             }
+            if (!suspects.includes(suspect)) {
+                alert("Invalid suspect selected. Please reload the page.");
+                console.warn("Blocked invalid suspect:", suspect, suspects);
+                return;
+            }
+            if (!weapons.includes(weapon)) {
+                alert("Invalid weapon selected. Please reload the page.");
+                console.warn("Blocked invalid weapon:", weapon, weapons);
+                return;
+            }
             if (window.ws && window.ws.readyState === WebSocket.OPEN) {
                 window.ws.send(JSON.stringify({ command: "SUGGEST", payload: { suspect, weapon } }));
                 log(`🔍 Making suggestion: ${suspect} with ${weapon}`);
@@ -140,7 +161,7 @@ export function initializeSuggestionModal() {
         };
     }
 
-    // Mark as initialized
+    // Mark as initialized (but always allow re-init)
     window.__suggestionInitDone = true;
 }
 

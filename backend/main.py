@@ -49,11 +49,18 @@ def start_game(game_id: str):
     if not game:
         return {"error": "Game not found"}
 
-    # Start the game's thread/loop. AppManager.start delegates to the game.start().
+    # Initialize the game: generate solution and deal cards if not already done
     try:
-        state.start(game_id)
+        if not hasattr(game, "solution") or game.solution is None:
+            LOG.info(f"Initializing game {game_id}: generating solution and dealing cards")
+            game.solution = game._generate_rand_soln()
+            game._deal_cards()
+            LOG.info(f"Game {game_id} initialized successfully")
+        else:
+            LOG.info(f"Game {game_id} already initialized")
         return {"status": "started", "game_id": game_id}
     except Exception as e:
+        LOG.error(f"Failed to start game {game_id}: {e}")
         return {"error": f"Failed to start game: {str(e)}"}
 
 @app.post("/game/{game_id}/join")
@@ -210,6 +217,18 @@ async def websocket_endpoint(websocket: WebSocket, game_id: str, player_id: str)
         LOG.info("Broadcasting update to all players")
         await game.conn_manager.broadcast(state_update)
         LOG.info("Broadcast complete")
+
+        # Send player's hand if it exists
+        hand = getattr(game, "hands", {}).get(player_id)
+        if hand is not None:
+            card_names = [getattr(c, "value", str(c)) for c in hand]
+            await websocket.send_json({
+                "type": "PLAYER_HAND",
+                "hand": card_names
+            })
+            LOG.info(f"Sent PLAYER_HAND to {player_id}: {card_names}")
+        else:
+            LOG.info(f"No hand yet for {player_id} (cards not dealt yet)")
     except Exception as e:
         LOG.error(f"Failed to send/broadcast initial positions: {e}")
 
@@ -223,6 +242,14 @@ async def websocket_endpoint(websocket: WebSocket, game_id: str, player_id: str)
 
             if command == "START":
                 LOG.info("Game start signal received")
+                
+                # Deal cards if not already dealt
+                if not hasattr(game, "solution") or game.solution is None:
+                    LOG.info("Generating solution and dealing cards")
+                    game.solution = game._generate_rand_soln()
+                    game._deal_cards()
+                    LOG.info("Cards dealt and hands sent to players")
+                
                 await state.broadcast(game_id, {"type": "GAME_STARTED"})
                 # Broadcast notification that game started
                 await state.broadcast(game_id, {
@@ -259,6 +286,13 @@ async def websocket_endpoint(websocket: WebSocket, game_id: str, player_id: str)
             elif command == "SUGGEST":
                 # Handle suggestion
                 try:
+                    # If game is over, block suggestions
+                    if getattr(game, "is_over", False):
+                        await websocket.send_json({
+                            "event": "suggest_error",
+                            "error": "Game is over"
+                        })
+                        continue
                     # Verify it's this player's turn
                     current_turn_id = game.get_current_turn_id()
                     if current_turn_id != player_id:
@@ -394,20 +428,103 @@ async def websocket_endpoint(websocket: WebSocket, game_id: str, player_id: str)
                 LOG.warning("DISPROVE command not yet implemented")
             
             elif command == "ACCUSE":
-                # TODO: Implement accusation logic
-                # When implemented, broadcast:
-                # await state.broadcast(game_id, {
-                #     "event": "game_notification",
-                #     "message": f"⚖️ {player_name} made an accusation!",
-                #     "type": "accusation",
-                #     "player_name": player_name
-                # })
-                # Then reveal if correct or wrong
-                LOG.warning("ACCUSE command not yet implemented")
+                try:
+                    # If game is over, block accusations
+                    if getattr(game, "is_over", False):
+                        await websocket.send_json({"event": "accuse_error", "error": "Game is over"})
+                        continue
+                    # Verify turn
+                    current_turn_id = game.get_current_turn_id()
+                    if current_turn_id != player_id:
+                        await websocket.send_json({"event": "accuse_error", "error": "Not your turn"})
+                        continue
+
+                    # Parse accusation
+                    suspect = payload.get("suspect")
+                    weapon = payload.get("weapon")
+                    room = payload.get("room")
+                    if not suspect or not weapon or not room:
+                        await websocket.send_json({"event": "accuse_error", "error": "Missing suspect, weapon, or room"})
+                        continue
+
+                    # Resolve player name
+                    player_name = next((p.name for p in game.get_players() if p.id == player_id), "Player")
+
+                    # Announce accusation
+                    accusation_msg = f"⚖️ {player_name} accuses: {suspect} with the {weapon} in the {room}"
+                    await state.broadcast(game_id, {
+                        "event": "game_notification",
+                        "message": accusation_msg,
+                        "type": "accusation",
+                        "player_name": player_name
+                    })
+
+                    # Compare with solution
+                    sol = getattr(game, 'solution', None)
+                    if sol and sol.suspects.value == suspect and sol.weapon.value == weapon and sol.room.value == room:
+                        # Correct accusation -> game over
+                        # Set game over flag on game instance
+                        try:
+                            setattr(game, "is_over", True)
+                        except Exception:
+                            pass
+                        payload = {
+                            "event": "game_notification",
+                            "message": f"🏆 {player_name} made a correct accusation and wins!",
+                            "type": "win",
+                            "winner": player_name,
+                            "solution": {"room": sol.room.value, "weapon": sol.weapon.value, "suspect": sol.suspects.value}
+                        }
+                        await state.broadcast(game_id, payload)
+                        # Dedicated GAME_OVER event for frontend modal handling
+                        await state.broadcast(game_id, {
+                            "event": "GAME_OVER",
+                            "winner": player_name,
+                            "solution": {"room": sol.room.value, "weapon": sol.weapon.value, "suspect": sol.suspects.value}
+                        })
+                    else:
+                        # Wrong accusation -> disqualify player and advance turn
+                        # Mark disqualified on Player object if present
+                        for p in game.get_players():
+                            if p.id == player_id and hasattr(p, 'is_disqualified'):
+                                p.is_disqualified = True
+                                break
+                        await state.broadcast(game_id, {
+                            "event": "game_notification",
+                            "message": f"❌ {player_name}'s accusation was wrong. They are disqualified.",
+                            "type": "disqualified",
+                            "player_name": player_name
+                        })
+                        # Advance turn to next non-disqualified player
+                        try:
+                            # Increment turn index on game
+                            if hasattr(game, 'current_turn_index'):
+                                game.current_turn_index = (game.current_turn_index + 1) % len(game.get_players())
+                            # Skip disqualified players
+                            for _ in range(len(game.get_players())):
+                                cur_id = game.get_current_turn_id()
+                                cur_player = next((p for p in game.get_players() if p.id == cur_id), None)
+                                if cur_player and getattr(cur_player, 'is_disqualified', False):
+                                    game.current_turn_index = (game.current_turn_index + 1) % len(game.get_players())
+                                else:
+                                    break
+                            # Broadcast new turn
+                            order = [{"id": p.id, "name": p.name} for p in game.get_players()]
+                            current_id = game.get_current_turn_id()
+                            await state.broadcast(game_id, {"event": "turn_update", "current_turn_id": current_id, "order": order})
+                        except Exception as e:
+                            LOG.error(f"Failed to advance turn after wrong accusation: {e}")
+                except Exception as e:
+                    LOG.error(f"ACCUSE handling failed: {e}")
+                    await websocket.send_json({"event": "accuse_error", "error": str(e)})
             
             elif command == "MOVE":
                 # Handle player movement
                 try:
+                    # If game is over, block any further actions
+                    if getattr(game, "is_over", False):
+                        await websocket.send_json({"event": "move_error", "error": "Game is over"})
+                        continue
                     # Verify it's this player's turn
                     current_turn_id = game.get_current_turn_id()
                     if current_turn_id != player_id:
@@ -510,6 +627,9 @@ async def websocket_endpoint(websocket: WebSocket, game_id: str, player_id: str)
             elif command == "END_TURN":
                 # advance to next player's turn following join order
                 try:
+                    # If game is over, ignore
+                    if getattr(game, "is_over", False):
+                        continue
                     players = game.get_players()
                     if players:
                         cur_idx = getattr(game, "current_turn_index", 0)
@@ -525,6 +645,60 @@ async def websocket_endpoint(websocket: WebSocket, game_id: str, player_id: str)
     except WebSocketDisconnect:
         LOG.info(f"Player {player_id} disconnected")
         state.disconnect_player(game_id, player_id)
+        # Broadcast updated players list and a leave notification
+        try:
+            # Remove player object from game players list and board tracking
+            try:
+                if hasattr(game, 'players'):
+                    game.players = [p for p in game.players if p.id != player_id]
+                if hasattr(game, 'board') and game.board and hasattr(game.board, 'p_locs'):
+                    if player_id in game.board.p_locs:
+                        del game.board.p_locs[player_id]
+                # Also remove from any room/passages occupancy if present
+                if hasattr(game, 'board') and game.board and hasattr(game.board, 'board'):
+                    try:
+                        grid = game.board.board
+                        for r in range(getattr(game.board, 'board_height', 0)):
+                            for c in range(getattr(game.board, 'board_width', 0)):
+                                space = grid[r, c]
+                                # Passageway has single player attr
+                                if hasattr(space, 'player') and getattr(space, 'player') is not None and getattr(space.player, 'id', None) == player_id:
+                                    space.player = None
+                                # RoomSpace holds list of players
+                                if hasattr(space, 'players') and isinstance(space.players, list):
+                                    space.players = [p for p in space.players if getattr(p, 'id', None) != player_id]
+                    except Exception:
+                        pass
+                # Adjust current turn index if necessary
+                try:
+                    if hasattr(game, 'current_turn_index') and game.players:
+                        game.current_turn_index %= len(game.players)
+                        # If turn belonged to disconnected player, advance to next
+                        cur_id = getattr(game, 'get_current_turn_id', lambda: None)()
+                        if cur_id is None or all(p.id != cur_id for p in game.players):
+                            game.current_turn_index = 0
+                except Exception:
+                    pass
+            except Exception as e:
+                LOG.error(f"Failed internal cleanup after disconnect: {e}")
+            players_out = []
+            for p in game.get_players():
+                entry = {"id": p.id, "name": p.name}
+                if hasattr(game, "board") and game.board and hasattr(game.board, "p_locs") and p.id in game.board.p_locs:
+                    r, c = game.board.p_locs[p.id]
+                    entry["pos"] = {"r": int(r), "c": int(c)}
+                players_out.append(entry)
+            await state.broadcast(game_id, {
+                "event": "game_state_update",
+                "game_state": {"players": players_out}
+            })
+            await state.broadcast(game_id, {
+                "event": "game_notification",
+                "message": f"👋 A player left the game.",
+                "type": "player_left"
+            })
+        except Exception as e:
+            LOG.error(f"Failed to broadcast on disconnect: {e}")
     except Exception as e:
         LOG.error(f"Error in WebSocket for {player_id}: {e}")
         state.disconnect_player(game_id, player_id)

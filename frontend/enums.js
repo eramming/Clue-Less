@@ -24,7 +24,7 @@ export const Room = Object.freeze({
 // This needs to reflect `backend/Weapon.py
 export const Weapon = Object.freeze({
   CANDLESTICK: "candlestick",
-  KNIFE: "knife",
+  DAGGER: "dagger",
   PIPE: "pipe",
   REVOLVER: "revolver",
   ROPE: "rope",

@@ -1,6 +1,75 @@
 import { log } from "./utilities.js";
 import { renderBoard, renderPlayersOnBoard, highlightValidMoves } from "./renderBoard.js";
-import { GameCommand } from "./enums.js";
+import { GameCommand, Room, Weapon, Suspects } from "./enums.js";
+// --- Accusation Panel Initialization & Turn Gating ---
+function initAccusationPanel() {
+    const susSel = document.getElementById('accuseSuspectSelect');
+    const wpnSel = document.getElementById('accuseWeaponSelect');
+    const roomSel = document.getElementById('accuseRoomSelect');
+    const accuseBtn = document.getElementById('accuseBtn');
+    if (!susSel || !wpnSel || !roomSel || !accuseBtn) return;
+    // Clear existing (keep placeholder at index 0)
+    const reset = (sel) => {
+        while (sel.options.length > 1) sel.remove(1);
+    };
+    reset(susSel); reset(wpnSel); reset(roomSel);
+    const suspectsVals = Object.values(Suspects || {});
+    const weaponVals = Object.values(Weapon || {});
+    const roomVals = Object.values(Room || {});
+    suspectsVals.forEach(v => { const o=document.createElement('option'); o.value=v; o.textContent=v; susSel.appendChild(o); });
+    weaponVals.forEach(v => { const o=document.createElement('option'); o.value=v; o.textContent=v.charAt(0).toUpperCase()+v.slice(1); wpnSel.appendChild(o); });
+    roomVals.forEach(v => { const o=document.createElement('option'); o.value=v; o.textContent=v.charAt(0).toUpperCase()+v.slice(1); roomSel.appendChild(o); });
+    log('[Accuse] Populating accusation selects. source sizes:', suspectsVals.length, weaponVals.length, roomVals.length, ' -> option counts:', susSel.options.length, wpnSel.options.length, roomSel.options.length);
+    accuseBtn.onclick = () => {
+        const suspect = susSel.value, weapon = wpnSel.value, room = roomSel.value;
+        if (!suspect || !weapon || !room) { alert('Select suspect, weapon, and room'); return; }
+        const modal = document.getElementById('accusationConfirmModal');
+        const summary = document.getElementById('accuseSummary');
+        const confirmBtn = document.getElementById('confirmAccuseBtn');
+        const cancelBtn = document.getElementById('cancelAccuseConfirm');
+        const closeBtn = document.getElementById('closeAccuseConfirm');
+        if (!modal || !summary || !confirmBtn) return;
+        summary.innerHTML = `<strong>Suspect:</strong> ${suspect}<br/><strong>Weapon:</strong> ${weapon}<br/><strong>Room:</strong> ${room}`;
+        modal.style.display = 'flex';
+        const hide = () => modal.style.display = 'none';
+        cancelBtn && (cancelBtn.onclick = hide);
+        closeBtn && (closeBtn.onclick = hide);
+        confirmBtn.onclick = () => {
+            hide();
+            if (window.ws && window.ws.readyState === WebSocket.OPEN) {
+                window.ws.send(JSON.stringify({ command: GameCommand.ACCUSE, payload: { suspect, weapon, room } }));
+                log(`⚖️ Accusation sent: ${suspect}, ${weapon}, ${room}`);
+            } else {
+                alert('Not connected');
+            }
+        };
+    };
+}
+
+function updateAccusationTurnState() {
+    const panel = document.getElementById('accusationPanel');
+    const btn = document.getElementById('accuseBtn');
+    const hint = document.getElementById('accusationPanelHint');
+    if (!panel || !btn || !hint) return;
+    panel.style.display = 'block';
+    const playerId = window.playerId; const cur = window.currentTurnId;
+    const disabled = !playerId || playerId !== cur;
+    btn.disabled = disabled; btn.style.opacity = disabled ? '0.5' : '1';
+    hint.textContent = disabled ? 'Available on your turn.' : 'Make an accusation if you think you know the solution.';
+    hint.style.color = disabled ? '#888' : '#f0d90a';
+    log('[Accuse] Turn state updated. disabled=', disabled);
+}
+// Populate accusation selects as soon as DOM is ready too (defensive against timing issues)
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => {
+        initAccusationPanel();
+        updateAccusationTurnState();
+    });
+} else {
+    // DOM already ready
+    initAccusationPanel();
+    updateAccusationTurnState();
+}
 import { initializeSuggestionModal, checkAndShowSuggestionOption, handleDisprovePrivate } from "./suggestions.js";
 
 // Helper: read a query param
@@ -136,6 +205,8 @@ async function joinGameHelper(gameId, playerName) {
         if (copyContainer) {
             copyContainer.style.display = 'flex';
         }
+        const exitBtn = document.getElementById('exitBtn');
+        if (exitBtn) exitBtn.style.display = 'inline-block';
         if (copyBtn && idInput) {
             copyBtn.onclick = async () => {
                 try {
@@ -203,8 +274,10 @@ async function joinGameHelper(gameId, playerName) {
         // Attach keyboard handlers for arrow keys
         document.addEventListener('keydown', window._movementKeyHandler);
         
-    // Initialize suggestion modal
+    // Initialize suggestion & accusation UI after websocket opens
     initializeSuggestionModal();
+    initAccusationPanel();
+    updateAccusationTurnState();
     };
     ws.onmessage = (event) => {
         const msg = JSON.parse(event.data);
@@ -237,6 +310,7 @@ async function joinGameHelper(gameId, playerName) {
                 renderPlayers(window.currentPlayers || []);
                 checkAndShowSuggestionOption(); // Check if player can make suggestion
                 highlightValidMoves(); // Update valid move highlights
+                updateAccusationTurnState();
             }
         } else if (msg.type === "UPDATE_POSITIONS" && Array.isArray(msg.players)) {
             log(`📍 Received position update for ${msg.players.length} players: ${JSON.stringify(msg.players)}`);
@@ -253,9 +327,35 @@ async function joinGameHelper(gameId, playerName) {
             }
         } else if (msg.type === "GAME_STARTED") {
             log(`🎮 Game started!`);
+            updateAccusationTurnState();
         } else if (msg.type === "PLAYER_HAND") {
             log(`🖐️ Received your hand: ${msg.hand.join(", ")}`);
             renderPlayerHand(msg.hand);
+            // Debug: Log the solution to browser console
+            if (msg.solution) {
+                console.log("🔍 DEBUG - Solution:", msg.solution);
+                console.log(`   Room: ${msg.solution.room}`);
+                console.log(`   Weapon: ${msg.solution.weapon}`);
+                console.log(`   Suspect: ${msg.solution.suspect}`);
+            }
+            updateAccusationTurnState();
+        } else if (msg.event === 'GAME_OVER') {
+            log(`🏁 Game Over! Winner: ${msg.winner}`);
+            // Show modal
+            const modal = document.getElementById('gameOverModal');
+            const winnerEl = document.getElementById('gameOverWinner');
+            const solEl = document.getElementById('gameOverSolution');
+            const closeBtn = document.getElementById('gameOverCloseBtn');
+            if (winnerEl) winnerEl.textContent = `Winner: ${msg.winner}`;
+            if (solEl && msg.solution) solEl.textContent = `Solution: ${msg.solution.suspect} with the ${msg.solution.weapon} in the ${msg.solution.room}`;
+            if (modal) modal.style.display = 'flex';
+            if (closeBtn) closeBtn.onclick = () => { try { exitGame(); } catch (e) { modal.style.display = 'none'; } };
+            // Disable interactive controls
+            try {
+                document.querySelectorAll('#accuseBtn, #panelSuggestBtn, #startBtn, #panelSuspectSelect, #panelWeaponSelect').forEach(el => {
+                    if (el) el.disabled = true;
+                });
+            } catch (e) {}
         } else {
             log(`❓ Unknown message type: ${JSON.stringify(msg)}`);
         }
@@ -483,25 +583,58 @@ function displayGameNotification(message, type = "info") {
 }
 
 
-function renderPlayerHand(hand) {
-    let handDiv = document.getElementById("playerHand");
-    if (!handDiv) {
-        handDiv = document.createElement("div");
-        handDiv.id = "playerHand";
-        handDiv.style.marginTop = "10px";
-        handDiv.style.background = "#222";
-        handDiv.style.padding = "8px";
-        handDiv.style.borderRadius = "6px";
-        handDiv.style.color = "#f0d90a";
-        handDiv.style.textAlign = "center";
-        document.getElementById("gameArea").appendChild(handDiv);
+export function renderPlayerHand(hand) {
+    const handPanel = document.getElementById("handPanel");
+    const roomList = document.getElementById("handRoomList");
+    const weaponList = document.getElementById("handWeaponList");
+    const suspectList = document.getElementById("handSuspectList");
+    if (!handPanel || !roomList || !weaponList || !suspectList) {
+        console.warn("Hand panel or lists not found in DOM");
+        return;
     }
-    const cardsDiv = document.getElementById("handCards");
-    if (!cardsDiv) return;
+    // Show the hand panel
+    handPanel.style.display = "block";
+    roomList.innerHTML = "";
+    weaponList.innerHTML = "";
+    suspectList.innerHTML = "";
+    const roomVals = Object.values(Room);
+    const weaponVals = Object.values(Weapon);
+    const suspectVals = Object.values(Suspects);
     
-    cardsDiv.innerHTML = hand.map(c => `
-    <span style="margin:4px;display:inline-block;">${c}</span>
-    `).join("");
+    hand.forEach(card => {
+        if (roomVals.includes(card)) {
+            const li = document.createElement("li");
+            li.textContent = card.charAt(0).toUpperCase() + card.slice(1);
+            roomList.appendChild(li);
+        } else if (weaponVals.includes(card)) {
+            const li = document.createElement("li");
+            li.textContent = card.charAt(0).toUpperCase() + card.slice(1);
+            weaponList.appendChild(li);
+        } else if (suspectVals.includes(card)) {
+            const li = document.createElement("li");
+            li.textContent = card;
+            suspectList.appendChild(li);
+        }
+    });
+    // If no cards, show a placeholder
+    if (!roomList.children.length) {
+        const li = document.createElement("li");
+        li.textContent = "(none)";
+        li.style.color = "#666";
+        roomList.appendChild(li);
+    }
+    if (!weaponList.children.length) {
+        const li = document.createElement("li");
+        li.textContent = "(none)";
+        li.style.color = "#666";
+        weaponList.appendChild(li);
+    }
+    if (!suspectList.children.length) {
+        const li = document.createElement("li");
+        li.textContent = "(none)";
+        li.style.color = "#666";
+        suspectList.appendChild(li);
+    }
 }
 
 export function movePlayer(direction) {
@@ -520,6 +653,36 @@ export function movePlayer(direction) {
     }));
 
     log(`🚶 ${playerName} moved ${direction}`);
+}
+
+export function exitGame() {
+    try {
+        const ws = window.ws;
+        if (ws && ws.readyState === WebSocket.OPEN) {
+            ws.close();
+        }
+    } catch (e) { log('Error closing websocket: ' + e); }
+    // Reset UI to initial state
+    const gom = document.getElementById('gameOverModal');
+    if (gom) gom.style.display = 'none';
+    const gameArea = document.getElementById('gameArea');
+    if (gameArea) gameArea.style.display = 'none';
+    const joinControls = document.getElementById('joinControls');
+    const createControls = document.getElementById('createControls');
+    if (joinControls) joinControls.style.display = 'flex';
+    if (createControls) createControls.style.display = 'flex';
+    const startBtn = document.getElementById('startBtn');
+    if (startBtn) startBtn.disabled = true;
+    const exitBtn = document.getElementById('exitBtn');
+    if (exitBtn) exitBtn.style.display = 'none';
+    // Clear game-specific globals
+    window.ws = null;
+    window.playerId = null;
+    window.playerName = null;
+    window.gameId = null;
+    window.currentPlayers = [];
+    window.currentTurnId = null;
+    log('Exited game. UI reset to main screen.');
 }
 
 //TODO: implement UI updates for movement
