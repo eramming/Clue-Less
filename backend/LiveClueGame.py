@@ -77,7 +77,7 @@ class LiveClueGame(ClueGame):
 
         # Receive Player X's Action: movement and suggestion
         # Legacy synchronous path not used in websocket version; skip undefined call
-        act: Action = Action(Suggestion(Weapon.KNIFE, Room.STUDY, list(Suspects)[0]), (0,0))  # placeholder
+        act: Action = Action(Suggestion(Weapon.DAGGER, Room.STUDY, list(Suspects)[0]), (0,0))  # placeholder
 
         # Update board
         self.update_board(player, act.new_loc)

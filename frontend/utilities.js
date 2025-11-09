@@ -9,3 +9,8 @@ export function log(message) {
     logDiv.appendChild(p);
     logDiv.scrollTop = logDiv.scrollHeight;
 }
+
+export function titleCase(str) {
+    if (!str || typeof str !== 'string') return str;
+    return str.split(/\s+/).map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+}

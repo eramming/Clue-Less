@@ -1,4 +1,4 @@
-import { log } from "./utilities.js";
+import { log, titleCase } from "./utilities.js";
 import { renderBoard, renderPlayersOnBoard, highlightValidMoves } from "./renderBoard.js";
 import { GameCommand, Room, Weapon, Suspects } from "./enums.js";
 // --- Accusation Panel Initialization & Turn Gating ---
@@ -17,8 +17,8 @@ function initAccusationPanel() {
     const weaponVals = Object.values(Weapon || {});
     const roomVals = Object.values(Room || {});
     suspectsVals.forEach(v => { const o=document.createElement('option'); o.value=v; o.textContent=v; susSel.appendChild(o); });
-    weaponVals.forEach(v => { const o=document.createElement('option'); o.value=v; o.textContent=v.charAt(0).toUpperCase()+v.slice(1); wpnSel.appendChild(o); });
-    roomVals.forEach(v => { const o=document.createElement('option'); o.value=v; o.textContent=v.charAt(0).toUpperCase()+v.slice(1); roomSel.appendChild(o); });
+    weaponVals.forEach(v => { const o=document.createElement('option'); o.value=v; o.textContent=titleCase(v); wpnSel.appendChild(o); });
+    roomVals.forEach(v => { const o=document.createElement('option'); o.value=v; o.textContent=titleCase(v); roomSel.appendChild(o); });
     log('[Accuse] Populating accusation selects. source sizes:', suspectsVals.length, weaponVals.length, roomVals.length, ' -> option counts:', susSel.options.length, wpnSel.options.length, roomSel.options.length);
     accuseBtn.onclick = () => {
         const suspect = susSel.value, weapon = wpnSel.value, room = roomSel.value;
@@ -29,7 +29,7 @@ function initAccusationPanel() {
         const cancelBtn = document.getElementById('cancelAccuseConfirm');
         const closeBtn = document.getElementById('closeAccuseConfirm');
         if (!modal || !summary || !confirmBtn) return;
-        summary.innerHTML = `<strong>Suspect:</strong> ${suspect}<br/><strong>Weapon:</strong> ${weapon}<br/><strong>Room:</strong> ${room}`;
+    summary.innerHTML = `<strong>Suspect:</strong> ${suspect}<br/><strong>Weapon:</strong> ${titleCase(weapon)}<br/><strong>Room:</strong> ${titleCase(room)}`;
         modal.style.display = 'flex';
         const hide = () => modal.style.display = 'none';
         cancelBtn && (cancelBtn.onclick = hide);
@@ -347,7 +347,7 @@ async function joinGameHelper(gameId, playerName) {
             const solEl = document.getElementById('gameOverSolution');
             const closeBtn = document.getElementById('gameOverCloseBtn');
             if (winnerEl) winnerEl.textContent = `Winner: ${msg.winner}`;
-            if (solEl && msg.solution) solEl.textContent = `Solution: ${msg.solution.suspect} with the ${msg.solution.weapon} in the ${msg.solution.room}`;
+            if (solEl && msg.solution) solEl.textContent = `Solution: ${msg.solution.suspect} with the ${titleCase(msg.solution.weapon)} in the ${titleCase(msg.solution.room)}`;
             if (modal) modal.style.display = 'flex';
             if (closeBtn) closeBtn.onclick = () => { try { exitGame(); } catch (e) { modal.style.display = 'none'; } };
             // Disable interactive controls
@@ -604,11 +604,11 @@ export function renderPlayerHand(hand) {
     hand.forEach(card => {
         if (roomVals.includes(card)) {
             const li = document.createElement("li");
-            li.textContent = card.charAt(0).toUpperCase() + card.slice(1);
+            li.textContent = titleCase(card);
             roomList.appendChild(li);
         } else if (weaponVals.includes(card)) {
             const li = document.createElement("li");
-            li.textContent = card.charAt(0).toUpperCase() + card.slice(1);
+            li.textContent = titleCase(card);
             weaponList.appendChild(li);
         } else if (suspectVals.includes(card)) {
             const li = document.createElement("li");

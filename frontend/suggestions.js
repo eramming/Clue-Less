@@ -1,7 +1,7 @@
 // Handle suggestion UI and logic
 // Use namespace import to avoid hard failures if a named export is missing in some builds
 import * as Enums from "./enums.js";
-import { log } from "./utilities.js";
+import { log, titleCase } from "./utilities.js";
 
 // Room position mapping (matches backend Board.py ROOM_LOCS)
 const ROOM_POSITIONS = {
@@ -38,7 +38,8 @@ export function initializeSuggestionModal() {
         sel.innerHTML = '';
         const placeholder = document.createElement('option');
         placeholder.value = '';
-        placeholder.textContent = sel.id && sel.id.includes('Suspect') ? '-- Select Suspect --' : '-- Select Weapon --';
+        const isSuspect = sel.id && sel.id.toLowerCase().includes('suspect');
+        placeholder.textContent = isSuspect ? '-- Select Suspect --' : '-- Select Weapon --';
         sel.appendChild(placeholder);
     }
 
@@ -70,7 +71,8 @@ export function initializeSuggestionModal() {
     const weaponsEnum = Enums.Weapon && typeof Enums.Weapon === 'object' ? Enums.Weapon : {};
     const weapons = Object.values(weaponsEnum);
     if (!weapons.length) {
-        weapons.push("candlestick", "knife", "pipe", "revolver", "rope", "wrench");
+        // Keep fallback aligned with current game configuration (no knife)
+        weapons.push("candlestick", "pipe", "revolver", "rope", "wrench");
         log("⚠️ Weapon enum missing; using fallback list");
     }
 
@@ -88,7 +90,7 @@ export function initializeSuggestionModal() {
 
     // Populate weapon dropdowns (title-case for label)
     weapons.forEach((value) => {
-        const label = value.charAt(0).toUpperCase() + value.slice(1);
+        const label = titleCase(value);
         addOption(weaponSelect, value, label);
         addOption(pWpn, value, label);
     });
@@ -240,7 +242,7 @@ function showSuggestionButton(roomName) {
             const modal = document.getElementById("suggestionModal");
             const roomText = document.getElementById("suggestionRoomText");
             if (modal && roomText) {
-                roomText.textContent = `You are in the ${roomName}`;
+                roomText.textContent = `You are in the ${titleCase(roomName)}`;
                 modal.style.display = "flex";
             }
         };
@@ -266,7 +268,7 @@ function setSuggestionPanel(enabled, roomName) {
     // Panel is always visible once game area shows; disabled when not allowed
     panel.style.display = "block";
     if (typeof roomName === 'string' && pRoom) {
-        pRoom.textContent = `You are in the ${roomName}`;
+        pRoom.textContent = `You are in the ${titleCase(roomName)}`;
         pRoom.style.color = "#f0d90a";
     }
     if (pBtn) {
@@ -302,7 +304,7 @@ export function handleDisprovePrivate(disproverName, cardType, cardValue) {
         z-index: 9999;
         animation: slideDown 0.3s ease-out;
     `;
-    notification.textContent = `🔒 ${disproverName} showed you: ${cardValue}`;
+    notification.textContent = `🔒 ${disproverName} showed you: ${titleCase(cardValue)}`;
     
     document.body.appendChild(notification);
     
