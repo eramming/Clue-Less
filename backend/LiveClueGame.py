@@ -38,10 +38,15 @@ class LiveClueGame(ClueGame):
         self.current_turn_index: int = 0
 
     @override
-    def add_player(self, p: Player) -> None:
+    def add_player(self, p: Player) -> bool:
         # TODO: Might want some guards against adding mid-game.
-        self.players.append(p)
-        LOG.info(f"Added player {p.name}. Player count = {len(self.players)}")
+        if len(self.players) <= 5:
+            self.players.append(p)
+            LOG.info(f"Added player {p.name}. Player count = {len(self.players)}")
+            return True
+        LOG.info(f"Did not add player. Game already at max player count (6).")
+        return False
+        
 
     @override
     def connect_player(self, p_id: str, ws: WebSocket) -> None:
@@ -96,9 +101,16 @@ class LiveClueGame(ClueGame):
         else:
             player.set_disqualified()
 
-    # Generate a random solution
-    #def _generate_rand_soln(self) -> Suggestion:
-   #     raise NotImplementedError()
+    @override
+    def is_initialized(self) -> bool:
+        return self.solution is not None
+    
+    @override
+    def initialize(self) -> None:
+        self.solution = self._generate_rand_soln()
+        self._deal_cards()
+
+    @override
     def _generate_rand_soln(self) -> Suggestion:
         """
         Randomly select one Room, one Weapon, and one Player (suspect)

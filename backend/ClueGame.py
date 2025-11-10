@@ -2,6 +2,7 @@ from abc import ABC, abstractmethod
 from threading import Thread
 from Player import Player
 from fastapi import WebSocket
+from Suggestion import Suggestion
 from typing import List
 
 
@@ -14,7 +15,7 @@ class ClueGame(ABC, Thread):
         self.game_id: str = game_id
 
     @abstractmethod
-    def add_player(self, p: Player) -> None:
+    def add_player(self, p: Player) -> bool:
         pass
 
     @abstractmethod
@@ -27,4 +28,16 @@ class ClueGame(ABC, Thread):
 
     @abstractmethod
     def get_players(self) -> List[Player]:
+        pass
+
+    @abstractmethod
+    def _generate_rand_soln(self) -> Suggestion:
+        pass
+
+    @abstractmethod
+    def is_initialized() -> bool:
+        pass
+
+    @abstractmethod
+    def initialize() -> None:
         pass
