@@ -29,12 +29,12 @@ class AppManager:
         wasAdded: bool = game.add_player(p)
         if wasAdded:
             LOG.info(f"Added player {name} (ID: {p.id}) to game {game_id}")
-            self.initialize_game(game)
+            self.initialize_game(game, game_id)
             return p.id
         return None
 
 
-    def initialize_game(game: LiveClueGame, game_id: str) -> None:
+    def initialize_game(self, game: LiveClueGame, game_id: str) -> None:
         # Re-deal cards to all players whenever someone joins
         try:
             if not hasattr(game, "solution") or game.solution is None:
