@@ -40,12 +40,11 @@ class LiveClueGame(ClueGame):
     @override
     def add_player(self, p: Player) -> None:
         # TODO: Might want some guards against adding mid-game.
-        if len(self.players) <= 6:
+        if len(self.players) <= 5:
             self.players.append(p)
             LOG.info(f"Added player {p.name}. Player count = {len(self.players)}")
             return True
         LOG.info(f"Did not add player. Game already at max player count (6).")
-        raise ValueError("Too many players!")
         return False
         
 
