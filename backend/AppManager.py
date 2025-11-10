@@ -1,19 +1,18 @@
-from typing import Dict, List, Optional, Tuple
-import asyncio
+from typing import Dict, List
 from Board import Board
-from BoardSpace import Passageway
 from fastapi import WebSocket
 from LiveClueGame import LiveClueGame
-from StubbedClueGame import LOG, StubbedClueGame
 from ClueGame import ClueGame
 from Player import Player
+from logging import Logger, getLogger
+
+LOG: Logger = getLogger(__name__)
  
 class AppManager:
     def __init__(self):
         self.games: Dict[str, ClueGame] = {}
 
-    def create_game(self, game_id: str):
-        #self.games[game_id] = StubbedClueGame(game_id)  
+    def create_game(self, game_id: str): 
         self.games[game_id] = LiveClueGame(game_id)
 
     def get_game(self, game_id: str):
@@ -27,9 +26,15 @@ class AppManager:
         
         # Create and add the new player
         p = Player(name)
-        game.add_player(p)
-        LOG.info(f"Added player {name} (ID: {p.id}) to game {game_id}")
+        wasAdded: bool = game.add_player(p)
+        if wasAdded:
+            LOG.info(f"Added player {name} (ID: {p.id}) to game {game_id}")
+            self.initialize_game(game)
+            return p.id
+        return None
 
+
+    def initialize_game(game: LiveClueGame, game_id: str) -> None:
         # Re-deal cards to all players whenever someone joins
         try:
             if not hasattr(game, "solution") or game.solution is None:
@@ -101,8 +106,6 @@ class AppManager:
 
         except Exception as e:
             LOG.error(f"Error initializing/updating board: {str(e)}")
-            
-        return p.id
     
     def connect_player(self, game_id: str, player_id: str, ws: WebSocket) -> None:
         game = self.get_game(game_id)

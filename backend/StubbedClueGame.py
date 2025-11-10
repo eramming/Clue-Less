@@ -25,10 +25,11 @@ class StubbedClueGame(ClueGame):
         self.solution: Suggestion = None
 
     @override
-    def add_player(self, p: Player) -> None:
+    def add_player(self, p: Player) -> bool:
         # TODO: Either move this method to a different class, or check if the game is active.
         self.players.append(p)
         LOG.info(f"Added player {p.name}. Player count = {len(self.players)}")
+        return True
 
     @override
     def connect_player(self, p_id: str, ws: WebSocket) -> None:
@@ -59,5 +60,17 @@ class StubbedClueGame(ClueGame):
         # For inspiration, look to LiveClueGame.py for a more complete implementation.
         raise NotImplementedError()
     
+    @override
+    def _generate_rand_soln(self) -> Suggestion:
+        raise NotImplementedError()
+    
+    @override
+    def is_initialized() -> bool:
+        pass
+
+    @override
+    def initialize() -> None:
+        pass
+
     def end_game(self) -> None:
         raise NotImplementedError()

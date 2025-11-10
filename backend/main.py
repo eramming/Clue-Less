@@ -51,10 +51,8 @@ def start_game(game_id: str):
 
     # Initialize the game: generate solution and deal cards if not already done
     try:
-        if not hasattr(game, "solution") or game.solution is None:
-            LOG.info(f"Initializing game {game_id}: generating solution and dealing cards")
-            game.solution = game._generate_rand_soln()
-            game._deal_cards()
+        if not game.is_initialized():
+            game.initialize()
             LOG.info(f"Game {game_id} initialized successfully")
         else:
             LOG.info(f"Game {game_id} already initialized")
@@ -71,6 +69,10 @@ async def join_game(game_id: str, player_name: str):
     
     LOG.info(f"Adding player {player_name} to game {game_id}")
     player_id = state.add_player(game_id, player_name)
+    if not player_id:
+        LOG.error("Attempted to add player when game was full.")
+        return {"error": "Game is full. Player not added."}
+    LOG.info(f"Joining game with player_id: {player_id}")
     
     # Get updated player list with positions
     players_out = []
