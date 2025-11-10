@@ -41,29 +41,34 @@ export function renderBoard() {
             cell.className = "cell";
             cell.dataset.r = r;
             cell.dataset.c = c;
-            
-            // Add click handler for moves
-            cell.addEventListener('click', () => handleCellClick(r, c));
-            
-            // Add room names based on the position
-            if ((r % 2 === 0) && (c % 2 === 0)) {
-                const roomMap = {
-                    '0,0': 'Study',
-                    '0,2': 'Hall',
-                    '0,4': 'Lounge',
-                    '2,0': 'Library',
-                    '2,2': 'Billiard',
-                    '2,4': 'Dining',
-                    '4,0': 'Conservatory',
-                    '4,2': 'Ballroom',
-                    '4,4': 'Kitchen'
-                };
-                const pos = `${r},${c}`;
-                if (pos in roomMap) {
-                    const roomLabel = document.createElement('div');
-                    roomLabel.className = 'room-label';
-                    roomLabel.textContent = roomMap[pos];
-                    cell.appendChild(roomLabel);
+
+            const isDeadspace = ((r % 2 === 1) && (c % 2 === 1));
+            if (isDeadspace) {
+                cell.classList.add("dead");
+            }
+            else {
+                cell.addEventListener('click', () => handleCellClick(r, c));
+                
+                const isRoom = ((r % 2 === 0) && (c % 2 === 0))
+                if (isRoom) {
+                    const roomMap = {
+                        '0,0': 'Study',
+                        '0,2': 'Hall',
+                        '0,4': 'Lounge',
+                        '2,0': 'Library',
+                        '2,2': 'Billiard',
+                        '2,4': 'Dining',
+                        '4,0': 'Conservatory',
+                        '4,2': 'Ballroom',
+                        '4,4': 'Kitchen'
+                    };
+                    const pos = `${r},${c}`;
+                    if (pos in roomMap) {
+                        const roomLabel = document.createElement('div');
+                        roomLabel.className = 'room-label';
+                        roomLabel.textContent = roomMap[pos];
+                        cell.appendChild(roomLabel);
+                    }
                 }
             }
             boardDiv.appendChild(cell);
