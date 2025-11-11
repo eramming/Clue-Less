@@ -72,6 +72,9 @@ class LiveClueGame(ClueGame):
     def get_players(self) -> List[Player]:
         return self.players
     
+    def get_hand(self, player_id: str) -> List:
+        return self.hands[player_id]
+    
     @override
     def run(self):
         self.solution = self._generate_rand_soln()

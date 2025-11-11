@@ -171,9 +171,6 @@ def get_valid_moves(game_id: str, player_id: str):
     except Exception as e:
         LOG.error(f"Error getting valid moves for {player_id}: {e}")
         return {"error": str(e)}
- 
-
-
 
 
 
@@ -207,6 +204,17 @@ async def broadcast_locations(players: List[Player], game: LiveClueGame, game_id
     await game.conn_manager.broadcast(state_update)
     LOG.info("Broadcasted update to all players")
 
+async def deal_hand(game: LiveClueGame, player_id: str, websocket: WebSocket) -> None:
+    hand = game.get_hand(player_id)
+    card_names = [c.value for c in hand]
+    try:
+        await websocket.send_json({
+            "type": "PLAYER_HAND",
+            "hand": card_names
+        })
+        LOG.info(f"Sent PLAYER_HAND to {player_id}: {card_names}")
+    except Exception as e:
+        LOG.error(f"Failed to send hand to player: {e}")
 
 async def handle_start(game: LiveClueGame, game_id: str) -> None:
     game.solution = game._generate_rand_soln()
@@ -248,7 +256,7 @@ async def websocket_endpoint(websocket: WebSocket, game_id: str, player_id: str)
 
     state.connect_player(game_id, player_id, websocket)
     await broadcast_locations(game.get_players(), game, game_id)
-    # await deal_hand(game, player_id, websocket)
+    await deal_hand(game, player_id, websocket)
 
     try:
         while True:
