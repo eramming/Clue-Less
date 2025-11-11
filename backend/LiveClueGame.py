@@ -21,7 +21,7 @@ class LiveClueGame(ClueGame):
 
     def __init__(self, game_id: str) -> None:
         super().__init__(game_id)
-        self.board: Optional[Board] = None
+        self.board: Board = Board()
         self.players: List[Player] = []
         self.conn_manager: ConnManager = ConnManager()
         # give conn_manager a back-reference to this game for validation
@@ -32,16 +32,30 @@ class LiveClueGame(ClueGame):
             pass
         self.up_next: int = 0
         self.unsolved: bool = True
-        self.solution: Optional[Suggestion] = None
+        self.solution: Suggestion = self._generate_rand_soln()
         self.hands: Dict[str, List[Union[Room, Weapon, Suspects]]] = {}
         # Track whose turn it is (index into self.players list)
         self.current_turn_index: int = 0
+
+    def _generate_rand_soln(self) -> Suggestion:
+        """
+        Randomly select one Room, one Weapon, and one Player (suspect)
+        to form the game's hidden solution.
+        """
+        sol_room = random.choice(list(Room))
+        sol_weapon = random.choice(list(Weapon))
+        sol_suspect = random.choice(list(Suspects))
+        self.solution = Suggestion(sol_weapon, sol_room, sol_suspect)
+        LOG.info(f"🔐 Solution: Room={sol_room.value}, Weapon={sol_weapon.value}, Suspect={sol_suspect.value}")
+        return self.solution
 
     @override
     def add_player(self, p: Player) -> bool:
         # TODO: Might want some guards against adding mid-game.
         if len(self.players) <= 5:
             self.players.append(p)
+            self.board.randomize_new_player(p)
+            self._deal_cards()
             LOG.info(f"Added player {p.name}. Player count = {len(self.players)}")
             return True
         LOG.info(f"Did not add player. Game already at max player count (6).")
@@ -58,9 +72,11 @@ class LiveClueGame(ClueGame):
     def get_players(self) -> List[Player]:
         return self.players
     
+    def get_hand(self, player_id: str) -> List:
+        return self.hands[player_id]
+    
     @override
     def run(self):
-        self.board = Board(self.players)
         self.solution = self._generate_rand_soln()
         self._deal_cards()
         while self.unsolved:
@@ -101,45 +117,12 @@ class LiveClueGame(ClueGame):
         else:
             player.set_disqualified()
 
-    @override
-    def is_initialized(self) -> bool:
-        return self.solution is not None
-    
-    @override
-    def initialize(self) -> None:
-        self.solution = self._generate_rand_soln()
-        self._deal_cards()
-
-    @override
-    def _generate_rand_soln(self) -> Suggestion:
-        """
-        Randomly select one Room, one Weapon, and one Player (suspect)
-        to form the game's hidden solution.
-        """
-        rooms = list(Room)            # all possible rooms from enum
-        weapons = list(Weapon)        # all possible weapons from enum
-        suspects = list(Suspects)       # all player objects
-
-        if not suspects:
-            raise RuntimeError("No players found to create a solution.")
-
-        sol_room = random.choice(rooms)
-        sol_weapon = random.choice(weapons)
-        sol_suspect = random.choice(suspects)
-
-        self.solution = Suggestion(sol_weapon, sol_room, sol_suspect)
-        LOG.info(f"🔐 Solution chosen: Room={sol_room.value}, Weapon={sol_weapon.value}, Suspect={sol_suspect.value}")
-        return self.solution
-
 
     def _deal_cards(self) -> None:
         """
         Create a deck from all Rooms, Weapons, and Suspects (Players),
         excluding the solution cards, and deal evenly to all players.
         """
-        if not self.solution:
-            raise RuntimeError("Cannot deal cards before generating the solution.")
-
         # Build card pool and remove the solution cards if present
         all_rooms = [r for r in Room]
         all_weapons = [w for w in Weapon]
@@ -194,10 +177,6 @@ class LiveClueGame(ClueGame):
                 LOG.info(f"🖐️ Sent hand to {player.name}: {card_names}")
             except Exception as e:
                 LOG.warning(f"Failed to send hand to {player.name}: {e}")
-        
-        # Debug: Log the solution
-        if self.solution:
-            LOG.info(f"🔍 DEBUG - Solution: Room={self.solution.room.value}, Weapon={self.solution.weapon.value}, Suspect={self.solution.suspects.value}")
 
     def get_valid_moves(self, player_id: str) -> List[Tuple[int, int]]:
         """
@@ -206,7 +185,7 @@ class LiveClueGame(ClueGame):
         - From hallway: MUST move to one of the two adjacent rooms
         - Track if player was moved by suggestion (can stay in room)
         """
-        if not self.board or player_id not in self.board.p_locs:
+        if player_id not in self.board.p_locs:
             return []
         
         r, c = self.board.p_locs[player_id]
@@ -258,7 +237,7 @@ class LiveClueGame(ClueGame):
         Move a player to target position if valid.
         Returns True if move succeeded, False otherwise.
         """
-        if not self.board or player_id not in self.board.p_locs:
+        if player_id not in self.board.p_locs:
             LOG.warning(f"Cannot move player {player_id}: not on board")
             return False
         
@@ -312,7 +291,7 @@ class LiveClueGame(ClueGame):
         Make a suggestion. Player must be in a room.
         Returns dict with suggestion details and disprove results.
         """
-        if not self.board or player_id not in self.board.p_locs:
+        if player_id not in self.board.p_locs:
             return {"error": "Player not on board"}
         
         r, c = self.board.p_locs[player_id]
@@ -426,10 +405,6 @@ class LiveClueGame(ClueGame):
         """
         End the game and announce the winner.
         """
-        if not self.board:
-            LOG.warning("No board exists while ending game.")
-            return
-
         # Announce the winner and reveal stored solution
         LOG.info(f"🏆 {winner.name} has won the game!")
         if self.solution:

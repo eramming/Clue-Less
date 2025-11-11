@@ -24,44 +24,18 @@ class AppManager:
             LOG.error(f"Game {game_id} not found")
             raise ValueError(f"Game {game_id} not found")
         
-        # Create and add the new player
         p = Player(name)
         wasAdded: bool = game.add_player(p)
         if wasAdded:
             LOG.info(f"Added player {name} (ID: {p.id}) to game {game_id}")
-            self.initialize_game(game, game_id)
             return p.id
         return None
 
 
     def initialize_game(self, game: LiveClueGame, game_id: str) -> None:
-        # Re-deal cards to all players whenever someone joins
-        try:
-            if not hasattr(game, "solution") or game.solution is None:
-                LOG.info(f"Generating solution for game {game_id}")
-                game.solution = game._generate_rand_soln()
-            LOG.info(f"Re-dealing cards to all players in game {game_id}")
-            game._deal_cards()
-        except Exception as e:
-            LOG.error(f"Error dealing cards: {str(e)}")
 
         # Initialize board if it doesn't exist, or update existing board for new player
         try:
-            if getattr(game, "board", None) is None:
-                LOG.info(f"Initializing new board for game {game_id}")
-                game.board = Board(game.get_players(), None)
-            else:
-                # Get existing positions
-                existing_positions = {}
-                if hasattr(game.board, "p_locs"):
-                    existing_positions = game.board.p_locs.copy()
-                    LOG.info(f"Preserving existing positions: {existing_positions}")
-                
-                # Create new board with all players, preserving existing positions
-                LOG.info(f"Updating board for new player in game {game_id}")
-                game.board = Board(game.get_players(), existing_positions)
-                LOG.info(f"Updated board positions: {game.board.p_locs}")
-
             # Prepare player data for broadcast
             players_out = []
             for pl in game.get_players():

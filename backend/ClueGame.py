@@ -29,15 +29,3 @@ class ClueGame(ABC, Thread):
     @abstractmethod
     def get_players(self) -> List[Player]:
         pass
-
-    @abstractmethod
-    def _generate_rand_soln(self) -> Suggestion:
-        pass
-
-    @abstractmethod
-    def is_initialized() -> bool:
-        pass
-
-    @abstractmethod
-    def initialize() -> None:
-        pass

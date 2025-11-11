@@ -59,18 +59,6 @@ class StubbedClueGame(ClueGame):
         # for the initial skeletal gameplay.
         # For inspiration, look to LiveClueGame.py for a more complete implementation.
         raise NotImplementedError()
-    
-    @override
-    def _generate_rand_soln(self) -> Suggestion:
-        raise NotImplementedError()
-    
-    @override
-    def is_initialized() -> bool:
-        pass
-
-    @override
-    def initialize() -> None:
-        pass
 
     def end_game(self) -> None:
         raise NotImplementedError()
