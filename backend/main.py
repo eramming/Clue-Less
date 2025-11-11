@@ -248,7 +248,7 @@ async def websocket_endpoint(websocket: WebSocket, game_id: str, player_id: str)
 
     state.connect_player(game_id, player_id, websocket)
     await broadcast_locations(game.get_players(), game, game_id)
-    await deal_hand(game, player_id, websocket)
+    # await deal_hand(game, player_id, websocket)
 
     try:
         while True:
