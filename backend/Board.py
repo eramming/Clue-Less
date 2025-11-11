@@ -29,21 +29,10 @@ class Board:
     def __init__(self, players: List[Player], existing_positions: Optional[Dict[str, Tuple[int, int]]] = None) -> None:
         self.board_width: int = ROOMS_WIDTH + (ROOMS_WIDTH-1)*HALLWAY_LENGTH
         self.board_height: int = ROOMS_HEIGHT + (ROOMS_HEIGHT-1)*HALLWAY_LENGTH
-        brd: List[List[BoardSpace]] = []
-        for r in range(self.board_height):
-            row: List[BoardSpace] = []
-            for c in range(self.board_width):
-                if self._is_room(r, c):
-                    row.append(RoomSpace(ROOM_LOCS[(r, c)]))
-                elif self._is_hallway(r, c):
-                    row.append(Passageway())
-                else:
-                    row.append(BoardSpace())
-            brd.append(row)
-        self.board: np.ndarray = np.array(brd, dtype=BoardSpace)
-
-        self.p_locs: Dict[str, Tuple] = existing_positions or {}
+        self.board: np.ndarray = self._create_board()
+        self.p_locs: Dict[str, Tuple] = {}
         self.w_locs: Dict[Weapon, Tuple] = {}
+        self.hallways = self._get_hallways()
         
         # Only randomize positions for players that don't have a position
         new_players = [p for p in players if p.id not in self.p_locs]
@@ -62,16 +51,30 @@ class Board:
                         space.set_player(player)
                         break
     
-    def _randomize_new_players(self, players: List[Player]) -> None:
+    def _create_board(self) -> np.ndarray:
+        brd: List[List[BoardSpace]] = []
+        for r in range(self.board_height):
+            row: List[BoardSpace] = []
+            for c in range(self.board_width):
+                if self._is_room(r, c):
+                    row.append(RoomSpace(ROOM_LOCS[(r, c)]))
+                elif self._is_hallway(r, c):
+                    row.append(Passageway())
+                else:
+                    row.append(BoardSpace())
+            brd.append(row)
+        return np.array(brd, dtype=BoardSpace)
+
+    def _get_hallways(self) -> List[Tuple[int, int]]:
+        return [(r, c) for r in range(self.board_height)
+                for c in range(self.board_width)
+                if self._is_hallway(r, c)]
+    
+    def _randomize_new_player(self, player: Player) -> None:
         """Place new players in random unoccupied hallways."""
-        # Get all hallway positions
-        hallways = [(r, c) for r in range(self.board_height)
-                   for c in range(self.board_width)
-                   if self._is_hallway(r, c)]
-        
         # Remove occupied positions
         occupied = set(self.p_locs.values())
-        available = [pos for pos in hallways if pos not in occupied]
+        available = [pos for pos in self.hallways if pos not in occupied]
         
         if not available:
             LOG.error("No available hallways for new players!")

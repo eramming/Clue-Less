@@ -4,10 +4,13 @@ from fastapi.responses import FileResponse
 from AppManager import AppManager
 from fastapi.staticfiles import StaticFiles
 from pathlib import Path
+from typing import List
+from Player import Player
 from logging import Logger, getLogger, INFO, basicConfig
 import uuid, argparse, uvicorn
 from Suspects import Suspects
 from Weapon import Weapon
+from LiveClueGame import LiveClueGame
 
 
 basicConfig(
@@ -169,6 +172,70 @@ def get_valid_moves(game_id: str, player_id: str):
         LOG.error(f"Error getting valid moves for {player_id}: {e}")
         return {"error": str(e)}
  
+
+
+
+
+
+async def broadcast_locations(players: List[Player], game: LiveClueGame, game_id: str) -> None:
+    players_out: List = []
+    for p in players:
+        entry = {"id": p.id, "name": p.name}
+        if hasattr(game, "board") and game.board is not None:
+            if hasattr(game.board, "p_locs") and p.id in game.board.p_locs:
+                r, c = game.board.p_locs[p.id]
+                entry["pos"] = {"r": int(r), "c": int(c)}
+            else:
+                LOG.warning(f"No position found for {p.name} in p_locs")
+        else:
+            LOG.warning(f"No board initialized yet for game {game_id}")
+        players_out.append(entry)
+    
+    # Send current state to the new player
+    state_update = {
+        "event": "game_state_update",
+        "game_state": {"players": players_out}
+    }
+    # Include current turn if the game tracks it
+    try:
+        cur_turn_id = getattr(game, "get_current_turn_id", lambda: None)()
+        if cur_turn_id:
+            state_update["game_state"]["current_turn_id"] = cur_turn_id
+    except Exception:
+        pass
+    # Broadcast to all connected players (including the new one)
+    await game.conn_manager.broadcast(state_update)
+    LOG.info("Broadcasted update to all players")
+
+
+async def handle_start(game: LiveClueGame, game_id: str) -> None:
+    game.solution = game._generate_rand_soln()
+    game._deal_cards()
+    
+    await state.broadcast(game_id, {"type": "GAME_STARTED"})
+    # Broadcast notification that game started
+    await state.broadcast(game_id, {
+        "event": "game_notification",
+        "message": "🎮 Game started! First player's turn begins.",
+        "type": "game_start"
+    })
+    # Initialize turn pointer and notify all clients
+    try:
+        setattr(game, "current_turn_index", 0)
+        players = game.get_players()
+        order = [{"id": p.id, "name": p.name} for p in players]
+        current_id = order[0]["id"] if order else None
+        current_name = order[0]["name"] if order else "Player"
+        payload = {"event": "turn_update", "current_turn_id": current_id, "order": order}
+        await state.broadcast(game_id, payload)
+        # Notify whose turn it is
+        await state.broadcast(game_id, {
+            "event": "game_notification",
+            "message": f"🎯 It's {current_name}'s turn",
+            "type": "turn_start"
+        })
+    except Exception as e:
+        LOG.error(f"Failed to broadcast initial turn: {e}")
  
 @app.websocket("/ws/{game_id}/{player_id}")
 async def websocket_endpoint(websocket: WebSocket, game_id: str, player_id: str):
@@ -180,59 +247,8 @@ async def websocket_endpoint(websocket: WebSocket, game_id: str, player_id: str)
         return
 
     state.connect_player(game_id, player_id, websocket)
-
-    # Send initial player positions to the newly connected player
-    try:
-        # Get all players with positions
-        players_out = []
-        for p in game.get_players():
-            entry = {"id": p.id, "name": p.name}
-            if hasattr(game, "board") and game.board is not None:
-                if hasattr(game.board, "p_locs") and p.id in game.board.p_locs:
-                    r, c = game.board.p_locs[p.id]
-                    entry["pos"] = {"r": int(r), "c": int(c)}
-                    LOG.info(f"Found position for {p.name}: ({r}, {c})")
-                else:
-                    LOG.warning(f"No position found for {p.name} in p_locs")
-            else:
-                LOG.warning(f"No board initialized yet for game {game_id}")
-            players_out.append(entry)
-        
-        LOG.info(f"Sending initial positions to {player_id}: {players_out}")
-        
-        # Send current state to the new player
-        state_update = {
-            "event": "game_state_update",
-            "game_state": {"players": players_out}
-        }
-        # Include current turn if the game tracks it
-        try:
-            cur_turn_id = getattr(game, "get_current_turn_id", lambda: None)()
-            if cur_turn_id:
-                state_update["game_state"]["current_turn_id"] = cur_turn_id
-        except Exception:
-            pass
-        await websocket.send_json(state_update)
-        LOG.info(f"Sent initial state to {player_id}")
-        
-        # Broadcast to all connected players (including the new one)
-        LOG.info("Broadcasting update to all players")
-        await game.conn_manager.broadcast(state_update)
-        LOG.info("Broadcast complete")
-
-        # Send player's hand if it exists
-        hand = getattr(game, "hands", {}).get(player_id)
-        if hand is not None:
-            card_names = [getattr(c, "value", str(c)) for c in hand]
-            await websocket.send_json({
-                "type": "PLAYER_HAND",
-                "hand": card_names
-            })
-            LOG.info(f"Sent PLAYER_HAND to {player_id}: {card_names}")
-        else:
-            LOG.info(f"No hand yet for {player_id} (cards not dealt yet)")
-    except Exception as e:
-        LOG.error(f"Failed to send/broadcast initial positions: {e}")
+    await broadcast_locations(game.get_players(), game, game_id)
+    await deal_hand(game, player_id, websocket)
 
     try:
         while True:
