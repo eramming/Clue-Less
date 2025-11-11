@@ -177,15 +177,8 @@ def get_valid_moves(game_id: str, player_id: str):
 async def broadcast_locations(players: List[Player], game: LiveClueGame, game_id: str) -> None:
     players_out: List = []
     for p in players:
-        entry = {"id": p.id, "name": p.name}
-        if hasattr(game, "board") and game.board is not None:
-            if hasattr(game.board, "p_locs") and p.id in game.board.p_locs:
-                r, c = game.board.p_locs[p.id]
-                entry["pos"] = {"r": int(r), "c": int(c)}
-            else:
-                LOG.warning(f"No position found for {p.name} in p_locs")
-        else:
-            LOG.warning(f"No board initialized yet for game {game_id}")
+        r, c = game.board.p_locs[p.id]
+        entry = {"id": p.id, "name": p.name, "pos": {"r": r, "c": c}}
         players_out.append(entry)
     
     # Send current state to the new player
@@ -217,11 +210,7 @@ async def deal_hand(game: LiveClueGame, player_id: str, websocket: WebSocket) ->
         LOG.error(f"Failed to send hand to player: {e}")
 
 async def handle_start(game: LiveClueGame, game_id: str) -> None:
-    game.solution = game._generate_rand_soln()
-    game._deal_cards()
-    
     await state.broadcast(game_id, {"type": "GAME_STARTED"})
-    # Broadcast notification that game started
     await state.broadcast(game_id, {
         "event": "game_notification",
         "message": "🎮 Game started! First player's turn begins.",
@@ -229,22 +218,26 @@ async def handle_start(game: LiveClueGame, game_id: str) -> None:
     })
     # Initialize turn pointer and notify all clients
     try:
-        setattr(game, "current_turn_index", 0)
-        players = game.get_players()
-        order = [{"id": p.id, "name": p.name} for p in players]
-        current_id = order[0]["id"] if order else None
-        current_name = order[0]["name"] if order else "Player"
-        payload = {"event": "turn_update", "current_turn_id": current_id, "order": order}
+        starter = game.get_players()[0]
+        order = [{"id": p.id, "name": p.name} for p in game.get_players()]
+        payload = {"event": "turn_update", "current_turn_id": starter.id, "order": order}
         await state.broadcast(game_id, payload)
-        # Notify whose turn it is
         await state.broadcast(game_id, {
             "event": "game_notification",
-            "message": f"🎯 It's {current_name}'s turn",
+            "message": f"🎯 It's {starter.name}'s turn",
             "type": "turn_start"
         })
     except Exception as e:
         LOG.error(f"Failed to broadcast initial turn: {e}")
- 
+
+async def handle_chat(payload: dict, game_id: str, player_id: str) -> None:
+    text = payload.get("text", "")
+    await state.broadcast(game_id, {
+        "type": "CHAT",
+        "player": player_id,
+        "text": text
+    })
+
 @app.websocket("/ws/{game_id}/{player_id}")
 async def websocket_endpoint(websocket: WebSocket, game_id: str, player_id: str):
     await websocket.accept()
@@ -263,52 +256,12 @@ async def websocket_endpoint(websocket: WebSocket, game_id: str, player_id: str)
             msg = await websocket.receive_json()
             command = msg.get("command")
             payload = msg.get("payload", {})
-
             LOG.info(f"Received {command} from player {player_id}")
 
             if command == "START":
-                LOG.info("Game start signal received")
-                
-                # Deal cards if not already dealt
-                if not hasattr(game, "solution") or game.solution is None:
-                    LOG.info("Generating solution and dealing cards")
-                    game.solution = game._generate_rand_soln()
-                    game._deal_cards()
-                    LOG.info("Cards dealt and hands sent to players")
-                
-                await state.broadcast(game_id, {"type": "GAME_STARTED"})
-                # Broadcast notification that game started
-                await state.broadcast(game_id, {
-                    "event": "game_notification",
-                    "message": "🎮 Game started! First player's turn begins.",
-                    "type": "game_start"
-                })
-                # Initialize turn pointer and notify all clients
-                try:
-                    setattr(game, "current_turn_index", 0)
-                    players = game.get_players()
-                    order = [{"id": p.id, "name": p.name} for p in players]
-                    current_id = order[0]["id"] if order else None
-                    current_name = order[0]["name"] if order else "Player"
-                    payload = {"event": "turn_update", "current_turn_id": current_id, "order": order}
-                    await state.broadcast(game_id, payload)
-                    # Notify whose turn it is
-                    await state.broadcast(game_id, {
-                        "event": "game_notification",
-                        "message": f"🎯 It's {current_name}'s turn",
-                        "type": "turn_start"
-                    })
-                except Exception as e:
-                    LOG.error(f"Failed to broadcast initial turn: {e}")
-
+                handle_start(game, game_id)
             elif command == "CHAT":
-                text = payload.get("text", "")
-                await state.broadcast(game_id, {
-                    "type": "CHAT",
-                    "player": player_id,
-                    "text": text
-                })
-            
+                handle_chat(payload, game_id, player_id)
             elif command == "SUGGEST":
                 # Handle suggestion
                 try:
