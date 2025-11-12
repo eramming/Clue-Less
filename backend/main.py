@@ -299,22 +299,6 @@ async def websocket_endpoint(websocket: WebSocket, game_id: str, player_id: str)
                 await handle_chat(payload, game, player_id)
             elif command == "SUGGEST":
                 await handle_suggest(game, player_id, websocket, payload)
-            elif command == "DISPROVE":
-                # TODO: Implement disprove logic
-                # When a player disproves, broadcast (hidden card details to suggesting player only):
-                # await game.conn_manager.broadcast({
-                #     "event": "game_notification",
-                #     "message": f"❌ {disprover_name} disproved the suggestion",
-                #     "type": "disprove",
-                #     "disprover_name": disprover_name
-                # })
-                # If no one can disprove:
-                # await game.conn_manager.broadcast({
-                #     "event": "game_notification",
-                #     "message": f"✅ No one could disprove the suggestion!",
-                #     "type": "no_disprove"
-                # })
-                LOG.warning("DISPROVE command not yet implemented")
             elif command == "ACCUSE":
                 try:
                     if not game.is_players_turn(player_id):
