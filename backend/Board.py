@@ -40,9 +40,9 @@ class Board:
         for r in range(self.board_height):
             row: List[BoardSpace] = []
             for c in range(self.board_width):
-                if self._is_room(r, c):
+                if self.is_room(r, c):
                     row.append(RoomSpace(ROOM_LOCS[(r, c)]))
-                elif self._is_hallway(r, c):
+                elif self.is_hallway(r, c):
                     row.append(Passageway())
                 else:
                     row.append(BoardSpace())
@@ -52,7 +52,7 @@ class Board:
     def _get_hallways(self) -> List[Tuple[int, int]]:
         return [(r, c) for r in range(self.board_height)
                 for c in range(self.board_width)
-                if self._is_hallway(r, c)]
+                if self.is_hallway(r, c)]
     
     def randomize_new_player(self, player: Player) -> None:
         """Place new player in a random unoccupied hallways."""
@@ -69,7 +69,7 @@ class Board:
     def _randomize_weapons(self) -> Dict[Weapon, Tuple[int, int]]:
         rooms: List[Tuple[int, int]] = [(r, c) for r in range(self.board_height) \
                     for c in range(self.board_width) \
-                    if self._is_room(r, c)]
+                    if self.is_room(r, c)]
         random.shuffle(rooms)
         for i, w in enumerate(Weapon):
             space = self.board[rooms[i][0], rooms[i][1]]
@@ -78,11 +78,14 @@ class Board:
                 self.w_locs[w] = (rooms[i][0], rooms[i][1])
         return self.w_locs
     
-    def _is_hallway(self, r: int, c: int) -> bool:
+    def is_hallway(self, r: int, c: int) -> bool:
         return (r % 2 == 0) != (c % 2 == 0)
     
-    def _is_room(self, r: int, c: int) -> bool:
+    def is_room(self, r: int, c: int) -> bool:
         return r % 2 == 0 and c % 2 == 0
+    
+    def remove_player(self, player_id: str) -> None:
+        del self.p_locs[player_id]
 
     def __str__(self) -> str:
         return str(pd.DataFrame(self.board))

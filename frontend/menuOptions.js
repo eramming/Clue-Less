@@ -132,11 +132,10 @@ export async function createGame() {
 }
 
 async function joinGameHelper(gameId, playerName) {
-    const startBtn = document.getElementById("startBtn");
     const status = document.getElementById("status");
     const gameArea = document.getElementById("gameArea");
-    if (!startBtn || !status || !gameArea) {
-        alert("Expected ['startBtn', 'status', 'gameArea'] HTMLElements");
+    if (!status || !gameArea) {
+        alert("Expected ['status', 'gameArea'] HTMLElements");
         return;
     }
 
@@ -163,7 +162,6 @@ async function joinGameHelper(gameId, playerName) {
         alert(data["error"]);
         return;
     }
-    startBtn.disabled = false;
     // Use the UUID returned by the server as the player identifier for the websocket
     const playerId = data.player_id;
     // Allow overriding host via ?wsHost=host:port for remote players; default to current location.host
@@ -352,7 +350,7 @@ async function joinGameHelper(gameId, playerName) {
             if (closeBtn) closeBtn.onclick = () => { try { exitGame(); } catch (e) { modal.style.display = 'none'; } };
             // Disable interactive controls
             try {
-                document.querySelectorAll('#accuseBtn, #panelSuggestBtn, #startBtn, #panelSuspectSelect, #panelWeaponSelect').forEach(el => {
+                document.querySelectorAll('#accuseBtn, #panelSuggestBtn, #panelSuspectSelect, #panelWeaponSelect').forEach(el => {
                     if (el) el.disabled = true;
                 });
             } catch (e) {}
@@ -671,8 +669,6 @@ export function exitGame() {
     const createControls = document.getElementById('createControls');
     if (joinControls) joinControls.style.display = 'flex';
     if (createControls) createControls.style.display = 'flex';
-    const startBtn = document.getElementById('startBtn');
-    if (startBtn) startBtn.disabled = true;
     const exitBtn = document.getElementById('exitBtn');
     if (exitBtn) exitBtn.style.display = 'none';
     // Clear game-specific globals
