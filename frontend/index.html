@@ -344,7 +344,6 @@
     <input id="gameId" placeholder="Game ID" />
     <input id="jPlayerName" placeholder="Player Name" />
     <button id="joinBtn">Join Game</button>
-    <button id="startBtn" disabled>Start Game</button>
   </div>
 
   <!-- Accusation Confirmation Modal -->
@@ -557,8 +556,7 @@
       // this input is the join-controls player name
       const playerNameInput = document.getElementById("jPlayerName");
       const joinBtn = document.getElementById("joinBtn");
-      const createBtn = document.getElementById("createBtn")
-      const startBtn = document.getElementById("startBtn");
+      const createBtn = document.getElementById("createBtn");
       const status = document.getElementById("status");
       const boardDiv = document.getElementById("board");
       const gameArea = document.getElementById("gameArea");
@@ -569,40 +567,6 @@
 
       joinBtn.onclick = joinGame;
       createBtn.onclick = createGame;
-
-  startBtn.onclick = async () => {
-        const ws = window.ws;
-        const gameId = window.gameId;
-        if (!ws || ws.readyState !== WebSocket.OPEN) {
-          log("⚠️ You must join before starting the game.");
-          return;
-        }
-
-        log("🎲 Starting game...");
-
-        // First call the start endpoint (backend route includes trailing slash)
-        try {
-          const res = await fetch(`/game/${gameId}/start/`, { method: "POST" });
-          if (!res.ok) {
-            const err = await res.json();
-            log(`❌ Failed to start game: ${err.error || 'Unknown error'}`);
-            return;
-          }
-          const data = await res.json();
-          log(`✅ Game started: ${JSON.stringify(data)}`);
-
-          // Then notify other players via WebSocket so they can update UI
-          try {
-            ws.send(JSON.stringify({ command: GameCommand.START, payload: {} }));
-          } catch (e) {
-            log(`⚠️ Could not send WS start notification: ${e}`);
-          }
-
-          if (startBtn) startBtn.disabled = true;
-        } catch (e) {
-          log(`❌ Error starting game: ${e.message}`);
-        }
-      };
 
       const exitBtn = document.getElementById('exitBtn');
       if (exitBtn) exitBtn.onclick = exitGame;

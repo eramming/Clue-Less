@@ -2,7 +2,7 @@ from Board import Board
 from BoardSpace import Passageway, RoomSpace
 from Player import Player
 import random
-from typing import List, override, Tuple, Union, Optional, Dict
+from typing import List, override, Tuple, Union, Dict
 from ClueGame import ClueGame
 from Room import Room
 from Weapon import Weapon
@@ -30,12 +30,10 @@ class LiveClueGame(ClueGame):
             self.conn_manager.game = self  # type: ignore[assignment]
         except Exception:
             pass
-        self.up_next: int = 0
         self.unsolved: bool = True
         self.solution: Suggestion = self._generate_rand_soln()
         self.hands: Dict[str, List[Union[Room, Weapon, Suspects]]] = {}
-        # Track whose turn it is (index into self.players list)
-        self.current_turn_index: int = 0
+        self.turn_indx: int = 0
 
     def _generate_rand_soln(self) -> Suggestion:
         """
@@ -72,17 +70,30 @@ class LiveClueGame(ClueGame):
     def get_players(self) -> List[Player]:
         return self.players
     
+    def get_player_name(self, player_id: str) -> str:
+        for p in self.players:
+            if p.id == player_id:
+                return p.name
+        return None
+    
     def get_hand(self, player_id: str) -> List:
         return self.hands[player_id]
+    
+    def increment_turn(self) -> None:
+        self.turn_indx = (self.turn_indx + 1) % len(self.players)
+
+    def remove_player(self, player_id: str) -> None:
+        self.players = [p for p in self.players if p.id != player_id]
+        self.board.remove_player(player_id)
     
     @override
     def run(self):
         self.solution = self._generate_rand_soln()
         self._deal_cards()
         while self.unsolved:
-            self.play_turn(self.players[self.up_next])
-            self.up_next = (self.up_next + 1) % len(self.players)
-        winner = self.players[(self.up_next-1)%len(self.players)]
+            self.play_turn(self.players[self.turn_indx])
+            self.turn_indx = (self.turn_indx + 1) % len(self.players)
+        winner = self.players[(self.turn_indx-1)%len(self.players)]
         self.end_game(winner)
 
     @override
@@ -295,20 +306,12 @@ class LiveClueGame(ClueGame):
             return {"error": "Player not on board"}
         
         r, c = self.board.p_locs[player_id]
-        
-        # Check if player is in a room (not hallway)
-        is_room = (r % 2 == 0) and (c % 2 == 0)
+        is_room = self.board.is_room(r, c)
         if not is_room:
             return {"error": "You must be in a room to make a suggestion"}
         
-        # Get the room the player is in
-        space = self.board.board[r, c]
-        if not isinstance(space, RoomSpace):
-            return {"error": "Current location is not a room"}
-        
+        space: RoomSpace = self.board.board[r, c]
         current_room = space.room
-        
-        # Create the suggestion
         suggestion = Suggestion(weapon, current_room, suspect)
         
         # Move the suspected player to this room
@@ -421,6 +424,9 @@ class LiveClueGame(ClueGame):
         """Return the player id whose turn it is, or None if no players."""
         if not self.players:
             return None
-        # keep index within bounds
-        self.current_turn_index %= len(self.players)
-        return self.players[self.current_turn_index].id
+        return self.players[self.turn_indx].id
+    
+    def is_players_turn(self, player_id: str) -> bool:
+        if not self.players:
+            return None
+        return self.players[self.turn_indx].id == player_id

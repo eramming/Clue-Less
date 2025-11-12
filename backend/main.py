@@ -4,7 +4,7 @@ from fastapi.responses import FileResponse
 from AppManager import AppManager
 from fastapi.staticfiles import StaticFiles
 from pathlib import Path
-from typing import List
+from typing import List, Tuple
 from Player import Player
 from logging import Logger, getLogger, INFO, basicConfig
 import uuid, argparse, uvicorn
@@ -36,95 +36,48 @@ app.mount("/static", StaticFiles(directory=str(FRONTEND_DIR), html=True), name="
 def read_root():
     return FileResponse(FRONTEND_DIR / "index.html")
 
-""" @app.get("/favicon.ico")
-def favicon():
-    return FileResponse(FRONTEND_DIR / "favicon.ico") """
-
 @app.post("/game")
 def create_party():
     game_id = str(uuid.uuid4())
     state.create_game(game_id)
     return {"game_id": game_id}
 
-@app.post("/game/{game_id}/start/")
-def start_game(game_id: str):
-    game = state.get_game(game_id)
-    if not game:
-        return {"error": "Game not found"}
-
-    # Initialize the game: generate solution and deal cards if not already done
-    try:
-        if not game.is_initialized():
-            game.initialize()
-            LOG.info(f"Game {game_id} initialized successfully")
-        else:
-            LOG.info(f"Game {game_id} already initialized")
-        return {"status": "started", "game_id": game_id}
-    except Exception as e:
-        LOG.error(f"Failed to start game {game_id}: {e}")
-        return {"error": f"Failed to start game: {str(e)}"}
+async def broadcast_board_state(game: LiveClueGame) -> None:
+    board_state = get_board_state(game)
+    update_message = {
+        "event": "game_state_update",
+        "game_state": {
+            "players": board_state,
+            "current_turn_id": game.get_current_turn_id()
+        }
+    }
+    await game.conn_manager.broadcast(update_message)
 
 @app.post("/game/{game_id}/join")
 async def join_game(game_id: str, player_name: str):
-    game = state.get_game(game_id)
+    game: LiveClueGame = state.get_game(game_id)
     if not game: 
         return {"error": "Game not found"}
-    
-    LOG.info(f"Adding player {player_name} to game {game_id}")
-    player_id = state.add_player(game_id, player_name)
-    if not player_id:
+    p = Player(player_name)
+    wasAdded: bool = game.add_player(p)
+    if not wasAdded:
         LOG.error("Attempted to add player when game was full.")
         return {"error": "Game is full. Player not added."}
-    LOG.info(f"Joining game with player_id: {player_id}")
+    LOG.info(f"Joining game with player_id: {p.id}")
+    await broadcast_board_state(game)
     
-    # Get updated player list with positions
-    players_out = []
-    for p in game.get_players():
-        LOG.info(f"Player in game {game_id}: {p.id} - {p.name}")
-        entry = {"id": p.id, "name": p.name}
-        # Check if board exists and has player locations
-        if hasattr(game, "board") and game.board and hasattr(game.board, "p_locs"):
-            if p.id in game.board.p_locs:
-                r, c = game.board.p_locs[p.id]
-                entry["pos"] = {"r": int(r), "c": int(c)}
-                LOG.info(f"Player {p.name} position: ({r}, {c})")
-            else:
-                LOG.warning(f"No position found for player {p.name}")
-        players_out.append(entry)
+    try:
+        await game.conn_manager.broadcast({
+            "event": "game_notification",
+            "message": f"👋 {player_name} joined the game",
+            "type": "player_join",
+            "player_name": player_name
+        })
+        LOG.info("Broadcast completed")
+    except Exception as e:
+        LOG.error(f"Failed to broadcast join update: {e}")
     
-    LOG.info(f"Prepared player update: {players_out}")
-    
-    # Broadcast new player joined to all connected clients
-    if hasattr(game, "conn_manager"):
-        try:
-            update_message = {
-                "event": "game_state_update",
-                "game_state": {"players": players_out}
-            }
-            # If turns are tracked, include current turn for new joins to sync UI
-            try:
-                cur_turn_id = getattr(game, "get_current_turn_id", lambda: None)()
-                if cur_turn_id:
-                    update_message["game_state"]["current_turn_id"] = cur_turn_id
-            except Exception:
-                pass
-            LOG.info(f"Broadcasting update: {update_message}")
-            await game.conn_manager.broadcast(update_message)
-            # Broadcast notification that player joined
-            await game.conn_manager.broadcast({
-                "event": "game_notification",
-                "message": f"👋 {player_name} joined the game",
-                "type": "player_join",
-                "player_name": player_name
-            })
-            LOG.info("Broadcast completed")
-        except Exception as e:
-            LOG.error(f"Failed to broadcast join update: {e}")
-            LOG.exception(e)  # This will log the full stack trace
-    else:
-        LOG.warning(f"Game {game_id} has no conn_manager, cannot broadcast update")
-    
-    return {"player_id": player_id}
+    return {"player_id": p.id}
 
 
 @app.get("/game/{game_id}/players")
@@ -136,34 +89,29 @@ def list_players(game_id: str):
     game = state.get_game(game_id)
     if not game:
         return {"error": "Game not found"}
-    players = game.get_players()
-    out = []
-    for p in players:
+    return get_board_state(game)
+
+def get_board_state(game: LiveClueGame) -> List[dict]:
+    board_state = []
+    for p in game.get_players():
         entry = {"id": p.id, "name": p.name}
-        # If the game has an initialized board, include position info
-        board = getattr(game, "board", None)
-        if board and hasattr(board, "p_locs") and p.id in board.p_locs:
-            r, c = board.p_locs[p.id]
-            entry["pos"] = {"r": int(r), "c": int(c)}
-        out.append(entry)
-    return out
+        r, c = game.board.p_locs[p.id]
+        entry["pos"] = {"r": r, "c": c}
+        board_state.append(entry)
+    return board_state
 
 
 @app.get("/game/{game_id}/valid_moves/{player_id}")
 def get_valid_moves(game_id: str, player_id: str):
     """Return valid moves for a player."""
-    game = state.get_game(game_id)
+    game: LiveClueGame = state.get_game(game_id)
     if not game:
         return {"error": "Game not found"}
-    
-    # Check if it's the player's turn
-    current_turn_id = getattr(game, "get_current_turn_id", lambda: None)()
-    if current_turn_id != player_id:
+    if not game.is_players_turn(player_id):
         return {"valid_moves": [], "reason": "Not your turn"}
-    
-    # Get valid moves
     try:
         valid_moves = game.get_valid_moves(player_id)
+        LOG.info(f"Valid moves for {game.get_player_name(player_id)}:\n{valid_moves}")
         return {
             "valid_moves": [{"r": int(r), "c": int(c)} for r, c in valid_moves],
             "current_position": {"r": int(game.board.p_locs[player_id][0]), "c": int(game.board.p_locs[player_id][1])} if player_id in game.board.p_locs else None
@@ -172,32 +120,7 @@ def get_valid_moves(game_id: str, player_id: str):
         LOG.error(f"Error getting valid moves for {player_id}: {e}")
         return {"error": str(e)}
 
-
-
-async def broadcast_locations(players: List[Player], game: LiveClueGame, game_id: str) -> None:
-    players_out: List = []
-    for p in players:
-        r, c = game.board.p_locs[p.id]
-        entry = {"id": p.id, "name": p.name, "pos": {"r": r, "c": c}}
-        players_out.append(entry)
-    
-    # Send current state to the new player
-    state_update = {
-        "event": "game_state_update",
-        "game_state": {"players": players_out}
-    }
-    # Include current turn if the game tracks it
-    try:
-        cur_turn_id = getattr(game, "get_current_turn_id", lambda: None)()
-        if cur_turn_id:
-            state_update["game_state"]["current_turn_id"] = cur_turn_id
-    except Exception:
-        pass
-    # Broadcast to all connected players (including the new one)
-    await game.conn_manager.broadcast(state_update)
-    LOG.info("Broadcasted update to all players")
-
-async def deal_hand(game: LiveClueGame, player_id: str, websocket: WebSocket) -> None:
+async def send_hand(game: LiveClueGame, player_id: str, websocket: WebSocket) -> None:
     hand = game.get_hand(player_id)
     card_names = [c.value for c in hand]
     try:
@@ -209,9 +132,9 @@ async def deal_hand(game: LiveClueGame, player_id: str, websocket: WebSocket) ->
     except Exception as e:
         LOG.error(f"Failed to send hand to player: {e}")
 
-async def handle_start(game: LiveClueGame, game_id: str) -> None:
-    await state.broadcast(game_id, {"type": "GAME_STARTED"})
-    await state.broadcast(game_id, {
+async def handle_start(game: LiveClueGame) -> None:
+    await game.conn_manager.broadcast({"type": "GAME_STARTED"})
+    await game.conn_manager.broadcast({
         "event": "game_notification",
         "message": "🎮 Game started! First player's turn begins.",
         "type": "game_start"
@@ -221,8 +144,8 @@ async def handle_start(game: LiveClueGame, game_id: str) -> None:
         starter = game.get_players()[0]
         order = [{"id": p.id, "name": p.name} for p in game.get_players()]
         payload = {"event": "turn_update", "current_turn_id": starter.id, "order": order}
-        await state.broadcast(game_id, payload)
-        await state.broadcast(game_id, {
+        await game.conn_manager.broadcast(payload)
+        await game.conn_manager.broadcast({
             "event": "game_notification",
             "message": f"🎯 It's {starter.name}'s turn",
             "type": "turn_start"
@@ -230,26 +153,138 @@ async def handle_start(game: LiveClueGame, game_id: str) -> None:
     except Exception as e:
         LOG.error(f"Failed to broadcast initial turn: {e}")
 
-async def handle_chat(payload: dict, game_id: str, player_id: str) -> None:
+async def handle_chat(payload: dict, game: LiveClueGame, player_id: str) -> None:
     text = payload.get("text", "")
-    await state.broadcast(game_id, {
+    await game.conn_manager.broadcast({
         "type": "CHAT",
         "player": player_id,
         "text": text
     })
 
+async def send_error(event: str, error: str, websocket: WebSocket) -> None:
+    await websocket.send_json({"event": event, "error": error})
+
+async def disprove_suggestion(result: dict, websocket: WebSocket, game: LiveClueGame) -> None:
+    disprove = result.get("disprove", {})
+    if disprove.get("disproved"):
+        await websocket.send_json({
+            "event": "disprove_private",
+            "disprover_name": disprove["disprover_name"],
+            "card_type": disprove["card_type"],
+            "card_value": disprove["card_value"]
+        })
+        await game.conn_manager.broadcast({
+            "event": "game_notification",
+            "message": f"❌ {disprove['disprover_name']} disproved the suggestion",
+            "type": "disprove",
+            "disprover_name": disprove["disprover_name"]
+        })
+    else:
+        await game.conn_manager.broadcast({
+            "event": "game_notification",
+            "message": f"✅ No one could disprove the suggestion!",
+            "type": "no_disprove"
+        })
+
+async def make_suggestion(game: LiveClueGame, player_id: str, s: str, w: str) -> dict:
+    result = game.make_suggestion(player_id, Suspects(s), Weapon(w))
+    if "error" in result:
+        send_error("suggest_error", result["error"])
+        return
+    p_name = game.get_player_name(player_id)
+    await game.conn_manager.broadcast({
+        "event": "game_notification",
+        "message": f"🔍 {p_name} suggests: {result['suggestion']['suspect']} in the {result['suggestion']['room']} with the {result['suggestion']['weapon']}",
+        "type": "suggestion",
+        "player_name": p_name,
+        "suggestion": result["suggestion"]
+    })
+    
+    # If suspect was moved, broadcast that
+    if result.get("suspect_moved"):
+        await game.conn_manager.broadcast({
+            "event": "game_notification",
+            "message": f"👤 {result['suspect_player_name']} was moved to the {result['suggestion']['room']}",
+            "type": "suspect_moved"
+        })
+        await broadcast_board_state(game)
+    return result
+
+async def handle_suggest(game: LiveClueGame, player_id: str, websocket: WebSocket,
+                         payload: dict) -> None:
+    if not game.is_players_turn(player_id):
+        send_error("suggest_error", "Not your turn")
+        return
+    suspect_value = payload.get("suspect")
+    weapon_value = payload.get("weapon")
+    if (not suspect_value or not weapon_value
+        or not any(suspect_value == s.value for s in Suspects)
+        or not any(weapon_value == w.value for w in Weapon)):
+        send_error("suggest_error", "Invalid or missing suspect or weapon")
+        return
+    result = await make_suggestion(game, player_id, suspect_value, weapon_value)
+    await disprove_suggestion(result, websocket, game)
+    await advance_turn(game)
+    LOG.info(f"Suggestion processed for {game.get_player_name(player_id)}")
+
+async def execute_move(game: LiveClueGame, player_id: str, target_pos: Tuple) -> None:
+    if game.move_player(player_id, target_pos):
+        LOG.info(f"Player {player_id} moved to {target_pos}")
+        player_name = game.get_player_name(player_id)
+        await broadcast_board_state(game)
+        await game.conn_manager.broadcast({
+            "event": "game_notification",
+            "message": f"🚶 {player_name} moved to position ({target_pos[0]}, {target_pos[1]})",
+            "type": "move",
+            "player_id": player_id,
+            "player_name": player_name,
+            "position": {"r": int(target_pos[0]), "c": int(target_pos[1])}
+        })
+
+async def advance_turn(game: LiveClueGame) -> None:
+    players = game.get_players()
+    game.increment_turn()
+    turn_indx = game.turn_indx
+    order = [{"id": p.id, "name": p.name} for p in players]
+    current_id = players[turn_indx].id
+    next_player_name = players[turn_indx].name
+    turn_payload = {"event": "turn_update", "current_turn_id": current_id, "order": order}
+    await game.conn_manager.broadcast(turn_payload)
+    await game.conn_manager.broadcast({
+        "event": "game_notification",
+        "message": f"🎯 It's {next_player_name}'s turn",
+        "type": "turn_change"
+    })
+    LOG.info(f"Turn advanced to {current_id}")
+
+async def handle_move(game: LiveClueGame, player_id: str, payload: dict) -> None:
+    if not game.is_players_turn(player_id):
+        send_error("move_error", "Not your turn")
+        return
+    target_r = payload.get("r")
+    target_c = payload.get("c")
+    if target_r is None or target_c is None:
+        send_error("move_error", "Missing target coordinates")
+        return
+    target_pos = (int(target_r), int(target_c))
+    
+    valid_moves = game.get_valid_moves(player_id)
+    if target_pos not in valid_moves:
+        send_error("move_error", f"Invalid move. Valid moves: {valid_moves}")
+        return
+    await execute_move(game, player_id, target_pos)
+
 @app.websocket("/ws/{game_id}/{player_id}")
 async def websocket_endpoint(websocket: WebSocket, game_id: str, player_id: str):
     await websocket.accept()
-    LOG.info(f"Player {player_id} connected to game {game_id}")
-    game = state.get_game(game_id)
+    game: LiveClueGame = state.get_game(game_id)
     if not game:
         await websocket.close(code=4000)
         return
-
-    state.connect_player(game_id, player_id, websocket)
-    await broadcast_locations(game.get_players(), game, game_id)
-    await deal_hand(game, player_id, websocket)
+    game.connect_player(player_id, websocket)
+    LOG.info(f"Player {player_id} connected to game {game_id}")
+    await broadcast_board_state(game)
+    await send_hand(game, player_id, websocket)
 
     try:
         while True:
@@ -259,171 +294,21 @@ async def websocket_endpoint(websocket: WebSocket, game_id: str, player_id: str)
             LOG.info(f"Received {command} from player {player_id}")
 
             if command == "START":
-                handle_start(game, game_id)
+                await handle_start(game)
             elif command == "CHAT":
-                handle_chat(payload, game_id, player_id)
+                await handle_chat(payload, game, player_id)
             elif command == "SUGGEST":
-                # Handle suggestion
-                try:
-                    # If game is over, block suggestions
-                    if getattr(game, "is_over", False):
-                        await websocket.send_json({
-                            "event": "suggest_error",
-                            "error": "Game is over"
-                        })
-                        continue
-                    # Verify it's this player's turn
-                    current_turn_id = game.get_current_turn_id()
-                    if current_turn_id != player_id:
-                        LOG.warning(f"Player {player_id} tried to suggest but it's {current_turn_id}'s turn")
-                        await websocket.send_json({
-                            "event": "suggest_error",
-                            "error": "Not your turn"
-                        })
-                        continue
-                    
-                    # Get suspect and weapon from payload
-                    suspect_value = payload.get("suspect")
-                    weapon_value = payload.get("weapon")
-                    
-                    if not suspect_value or not weapon_value:
-                        await websocket.send_json({
-                            "event": "suggest_error",
-                            "error": "Missing suspect or weapon"
-                        })
-                        continue
-                    
-                    # Convert strings to enum values
-                    try:
-                        suspect = Suspects(suspect_value)
-                        weapon = Weapon(weapon_value)
-                    except ValueError as e:
-                        await websocket.send_json({
-                            "event": "suggest_error",
-                            "error": f"Invalid suspect or weapon: {e}"
-                        })
-                        continue
-                    
-                    # Get player name
-                    player_name = "Player"
-                    for p in game.get_players():
-                        if p.id == player_id:
-                            player_name = p.name
-                            break
-                    
-                    # Make the suggestion
-                    result = game.make_suggestion(player_id, suspect, weapon)
-                    
-                    if "error" in result:
-                        await websocket.send_json({
-                            "event": "suggest_error",
-                            "error": result["error"]
-                        })
-                        continue
-                    
-                    # Broadcast suggestion to all players
-                    await state.broadcast(game_id, {
-                        "event": "game_notification",
-                        "message": f"🔍 {player_name} suggests: {result['suggestion']['suspect']} in the {result['suggestion']['room']} with the {result['suggestion']['weapon']}",
-                        "type": "suggestion",
-                        "player_name": player_name,
-                        "suggestion": result["suggestion"]
-                    })
-                    
-                    # If suspect was moved, broadcast that
-                    if result.get("suspect_moved"):
-                        await state.broadcast(game_id, {
-                            "event": "game_notification",
-                            "message": f"👤 {result['suspect_player_name']} was moved to the {result['suggestion']['room']}",
-                            "type": "suspect_moved"
-                        })
-                        
-                        # Update all players' board state
-                        players_out = []
-                        for p in game.get_players():
-                            entry = {"id": p.id, "name": p.name}
-                            if p.id in game.board.p_locs:
-                                r, c = game.board.p_locs[p.id]
-                                entry["pos"] = {"r": int(r), "c": int(c)}
-                            players_out.append(entry)
-                        
-                        await state.broadcast(game_id, {
-                            "event": "game_state_update",
-                            "game_state": {"players": players_out}
-                        })
-                    
-                    # Handle disprove result
-                    disprove = result.get("disprove", {})
-                    if disprove.get("disproved"):
-                        # Send private message to suggesting player with card details
-                        await websocket.send_json({
-                            "event": "disprove_private",
-                            "disprover_name": disprove["disprover_name"],
-                            "card_type": disprove["card_type"],
-                            "card_value": disprove["card_value"]
-                        })
-                        
-                        # Broadcast to all players (without card details)
-                        await state.broadcast(game_id, {
-                            "event": "game_notification",
-                            "message": f"❌ {disprove['disprover_name']} disproved the suggestion",
-                            "type": "disprove",
-                            "disprover_name": disprove["disprover_name"]
-                        })
-                    else:
-                        # No one could disprove
-                        await state.broadcast(game_id, {
-                            "event": "game_notification",
-                            "message": f"✅ No one could disprove the suggestion!",
-                            "type": "no_disprove"
-                        })
-                    
-                    LOG.info(f"Suggestion processed for {player_name}")
-                    
-                except Exception as e:
-                    LOG.error(f"SUGGEST handling failed: {e}")
-                    import traceback
-                    traceback.print_exc()
-                    await websocket.send_json({
-                        "event": "suggest_error",
-                        "error": str(e)
-                    })
-            
-            elif command == "DISPROVE":
-                # TODO: Implement disprove logic
-                # When a player disproves, broadcast (hidden card details to suggesting player only):
-                # await state.broadcast(game_id, {
-                #     "event": "game_notification",
-                #     "message": f"❌ {disprover_name} disproved the suggestion",
-                #     "type": "disprove",
-                #     "disprover_name": disprover_name
-                # })
-                # If no one can disprove:
-                # await state.broadcast(game_id, {
-                #     "event": "game_notification",
-                #     "message": f"✅ No one could disprove the suggestion!",
-                #     "type": "no_disprove"
-                # })
-                LOG.warning("DISPROVE command not yet implemented")
-            
+                await handle_suggest(game, player_id, websocket, payload)
             elif command == "ACCUSE":
                 try:
-                    # If game is over, block accusations
-                    if getattr(game, "is_over", False):
-                        await websocket.send_json({"event": "accuse_error", "error": "Game is over"})
+                    if not game.is_players_turn(player_id):
+                        send_error("accuse_error", "Not your turn")
                         continue
-                    # Verify turn
-                    current_turn_id = game.get_current_turn_id()
-                    if current_turn_id != player_id:
-                        await websocket.send_json({"event": "accuse_error", "error": "Not your turn"})
-                        continue
-
-                    # Parse accusation
                     suspect = payload.get("suspect")
                     weapon = payload.get("weapon")
                     room = payload.get("room")
                     if not suspect or not weapon or not room:
-                        await websocket.send_json({"event": "accuse_error", "error": "Missing suspect, weapon, or room"})
+                        send_error("accuse_error", "Missing suspect, weapon, or room")
                         continue
 
                     # Resolve player name
@@ -431,7 +316,7 @@ async def websocket_endpoint(websocket: WebSocket, game_id: str, player_id: str)
 
                     # Announce accusation
                     accusation_msg = f"⚖️ {player_name} accuses: {suspect} with the {weapon} in the {room}"
-                    await state.broadcast(game_id, {
+                    await game.conn_manager.broadcast({
                         "event": "game_notification",
                         "message": accusation_msg,
                         "type": "accusation",
@@ -454,9 +339,9 @@ async def websocket_endpoint(websocket: WebSocket, game_id: str, player_id: str)
                             "winner": player_name,
                             "solution": {"room": sol.room.value, "weapon": sol.weapon.value, "suspect": sol.suspects.value}
                         }
-                        await state.broadcast(game_id, payload)
+                        await game.conn_manager.broadcast(payload)
                         # Dedicated GAME_OVER event for frontend modal handling
-                        await state.broadcast(game_id, {
+                        await game.conn_manager.broadcast({
                             "event": "GAME_OVER",
                             "winner": player_name,
                             "solution": {"room": sol.room.value, "weapon": sol.weapon.value, "suspect": sol.suspects.value}
@@ -468,7 +353,7 @@ async def websocket_endpoint(websocket: WebSocket, game_id: str, player_id: str)
                             if p.id == player_id and hasattr(p, 'is_disqualified'):
                                 p.is_disqualified = True
                                 break
-                        await state.broadcast(game_id, {
+                        await game.conn_manager.broadcast({
                             "event": "game_notification",
                             "message": f"❌ {player_name}'s accusation was wrong. They are disqualified.",
                             "type": "disqualified",
@@ -476,133 +361,26 @@ async def websocket_endpoint(websocket: WebSocket, game_id: str, player_id: str)
                         })
                         # Advance turn to next non-disqualified player
                         try:
-                            # Increment turn index on game
-                            if hasattr(game, 'current_turn_index'):
-                                game.current_turn_index = (game.current_turn_index + 1) % len(game.get_players())
+                            game.increment_turn()
                             # Skip disqualified players
                             for _ in range(len(game.get_players())):
                                 cur_id = game.get_current_turn_id()
                                 cur_player = next((p for p in game.get_players() if p.id == cur_id), None)
                                 if cur_player and getattr(cur_player, 'is_disqualified', False):
-                                    game.current_turn_index = (game.current_turn_index + 1) % len(game.get_players())
+                                    game.increment_turn()
                                 else:
                                     break
                             # Broadcast new turn
                             order = [{"id": p.id, "name": p.name} for p in game.get_players()]
                             current_id = game.get_current_turn_id()
-                            await state.broadcast(game_id, {"event": "turn_update", "current_turn_id": current_id, "order": order})
+                            await game.conn_manager.broadcast({"event": "turn_update", "current_turn_id": current_id, "order": order})
                         except Exception as e:
                             LOG.error(f"Failed to advance turn after wrong accusation: {e}")
                 except Exception as e:
                     LOG.error(f"ACCUSE handling failed: {e}")
                     await websocket.send_json({"event": "accuse_error", "error": str(e)})
-            
             elif command == "MOVE":
-                # Handle player movement
-                try:
-                    # If game is over, block any further actions
-                    if getattr(game, "is_over", False):
-                        await websocket.send_json({"event": "move_error", "error": "Game is over"})
-                        continue
-                    # Verify it's this player's turn
-                    current_turn_id = game.get_current_turn_id()
-                    if current_turn_id != player_id:
-                        LOG.warning(f"Player {player_id} tried to move but it's {current_turn_id}'s turn")
-                        await websocket.send_json({
-                            "event": "move_error",
-                            "error": "Not your turn"
-                        })
-                        continue
-                    
-                    # Get target position from payload
-                    target_r = payload.get("r")
-                    target_c = payload.get("c")
-                    if target_r is None or target_c is None:
-                        LOG.warning(f"Invalid MOVE payload from {player_id}: {payload}")
-                        await websocket.send_json({
-                            "event": "move_error",
-                            "error": "Missing target coordinates"
-                        })
-                        continue
-                    
-                    target_pos = (int(target_r), int(target_c))
-                    
-                    # Get valid moves for this player
-                    valid_moves = game.get_valid_moves(player_id)
-                    if target_pos not in valid_moves:
-                        LOG.warning(f"Invalid move from {player_id}: {target_pos} not in {valid_moves}")
-                        await websocket.send_json({
-                            "event": "move_error",
-                            "error": f"Invalid move. Valid moves: {valid_moves}"
-                        })
-                        continue
-                    
-                    # Execute the move
-                    if game.move_player(player_id, target_pos):
-                        LOG.info(f"Player {player_id} moved to {target_pos}")
-                        
-                        # Get player name for notification
-                        player_name = "Player"
-                        for p in game.get_players():
-                            if p.id == player_id:
-                                player_name = p.name
-                                break
-                        
-                        # Get updated player positions
-                        players_out = []
-                        for p in game.get_players():
-                            entry = {"id": p.id, "name": p.name}
-                            if p.id in game.board.p_locs:
-                                r, c = game.board.p_locs[p.id]
-                                entry["pos"] = {"r": int(r), "c": int(c)}
-                            players_out.append(entry)
-                        
-                        # Broadcast move notification to all players
-                        await state.broadcast(game_id, {
-                            "event": "game_notification",
-                            "message": f"🚶 {player_name} moved to position ({target_pos[0]}, {target_pos[1]})",
-                            "type": "move",
-                            "player_id": player_id,
-                            "player_name": player_name,
-                            "position": {"r": int(target_pos[0]), "c": int(target_pos[1])}
-                        })
-                        
-                        # Broadcast updated positions to all players
-                        await state.broadcast(game_id, {
-                            "event": "game_state_update",
-                            "game_state": {"players": players_out}
-                        })
-                        
-                        # Auto-advance turn after successful move
-                        players = game.get_players()
-                        if players:
-                            cur_idx = getattr(game, "current_turn_index", 0)
-                            cur_idx = (cur_idx + 1) % len(players)
-                            setattr(game, "current_turn_index", cur_idx)
-                            order = [{"id": p.id, "name": p.name} for p in players]
-                            current_id = players[cur_idx].id
-                            next_player_name = players[cur_idx].name
-                            turn_payload = {"event": "turn_update", "current_turn_id": current_id, "order": order}
-                            await state.broadcast(game_id, turn_payload)
-                            # Notify turn change
-                            await state.broadcast(game_id, {
-                                "event": "game_notification",
-                                "message": f"🎯 It's {next_player_name}'s turn",
-                                "type": "turn_change"
-                            })
-                            LOG.info(f"Turn advanced to {current_id}")
-                    else:
-                        await websocket.send_json({
-                            "event": "move_error",
-                            "error": "Move failed"
-                        })
-                except Exception as e:
-                    LOG.error(f"MOVE handling failed: {e}")
-                    await websocket.send_json({
-                        "event": "move_error",
-                        "error": str(e)
-                    })
-            
+                await handle_move(game, player_id, payload)
             elif command == "END_TURN":
                 # advance to next player's turn following join order
                 try:
@@ -610,14 +388,12 @@ async def websocket_endpoint(websocket: WebSocket, game_id: str, player_id: str)
                     if getattr(game, "is_over", False):
                         continue
                     players = game.get_players()
-                    if players:
-                        cur_idx = getattr(game, "current_turn_index", 0)
-                        cur_idx = (cur_idx + 1) % len(players)
-                        setattr(game, "current_turn_index", cur_idx)
-                        order = [{"id": p.id, "name": p.name} for p in players]
-                        current_id = players[cur_idx].id
-                        payload = {"event": "turn_update", "current_turn_id": current_id, "order": order}
-                        await state.broadcast(game_id, payload)
+                    game.increment_turn()
+                    turn_indx = game.turn_indx
+                    order = [{"id": p.id, "name": p.name} for p in players]
+                    current_id = players[turn_indx].id
+                    payload = {"event": "turn_update", "current_turn_id": current_id, "order": order}
+                    await game.conn_manager.broadcast(payload)
                 except Exception as e:
                     LOG.error(f"END_TURN handling failed: {e}")
 
@@ -628,50 +404,34 @@ async def websocket_endpoint(websocket: WebSocket, game_id: str, player_id: str)
         try:
             # Remove player object from game players list and board tracking
             try:
-                if hasattr(game, 'players'):
-                    game.players = [p for p in game.players if p.id != player_id]
-                if hasattr(game, 'board') and game.board and hasattr(game.board, 'p_locs'):
-                    if player_id in game.board.p_locs:
-                        del game.board.p_locs[player_id]
+                game.remove_player(player_id)
                 # Also remove from any room/passages occupancy if present
-                if hasattr(game, 'board') and game.board and hasattr(game.board, 'board'):
-                    try:
-                        grid = game.board.board
-                        for r in range(getattr(game.board, 'board_height', 0)):
-                            for c in range(getattr(game.board, 'board_width', 0)):
-                                space = grid[r, c]
-                                # Passageway has single player attr
-                                if hasattr(space, 'player') and getattr(space, 'player') is not None and getattr(space.player, 'id', None) == player_id:
-                                    space.player = None
-                                # RoomSpace holds list of players
-                                if hasattr(space, 'players') and isinstance(space.players, list):
-                                    space.players = [p for p in space.players if getattr(p, 'id', None) != player_id]
-                    except Exception:
-                        pass
+                try:
+                    grid = game.board.board
+                    for r in range(getattr(game.board, 'board_height', 0)):
+                        for c in range(getattr(game.board, 'board_width', 0)):
+                            space = grid[r, c]
+                            # Passageway has single player attr
+                            if hasattr(space, 'player') and getattr(space, 'player') is not None and getattr(space.player, 'id', None) == player_id:
+                                space.player = None
+                            # RoomSpace holds list of players
+                            if hasattr(space, 'players') and isinstance(space.players, list):
+                                space.players = [p for p in space.players if getattr(p, 'id', None) != player_id]
+                except Exception:
+                    pass
                 # Adjust current turn index if necessary
                 try:
-                    if hasattr(game, 'current_turn_index') and game.players:
-                        game.current_turn_index %= len(game.players)
+                    if game.players:
                         # If turn belonged to disconnected player, advance to next
                         cur_id = getattr(game, 'get_current_turn_id', lambda: None)()
                         if cur_id is None or all(p.id != cur_id for p in game.players):
-                            game.current_turn_index = 0
+                            game.increment_turn()
                 except Exception:
                     pass
             except Exception as e:
                 LOG.error(f"Failed internal cleanup after disconnect: {e}")
-            players_out = []
-            for p in game.get_players():
-                entry = {"id": p.id, "name": p.name}
-                if hasattr(game, "board") and game.board and hasattr(game.board, "p_locs") and p.id in game.board.p_locs:
-                    r, c = game.board.p_locs[p.id]
-                    entry["pos"] = {"r": int(r), "c": int(c)}
-                players_out.append(entry)
-            await state.broadcast(game_id, {
-                "event": "game_state_update",
-                "game_state": {"players": players_out}
-            })
-            await state.broadcast(game_id, {
+            await broadcast_board_state(game)
+            await game.conn_manager.broadcast({
                 "event": "game_notification",
                 "message": f"👋 A player left the game.",
                 "type": "player_left"
