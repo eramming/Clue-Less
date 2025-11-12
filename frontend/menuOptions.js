@@ -476,7 +476,7 @@ function renderPlayers(players) {
         
         // Show position if available
         if (p.pos) {
-            const posStr = `(${p.pos.r}, ${p.pos.c})`;
+            const posStr = `(${p.pos.c}, ${p.pos.r})`;
             label.textContent = `${p.name || 'Unknown Player'} ${posStr}`;
         } else {
             label.textContent = p.name || 'Unknown Player';

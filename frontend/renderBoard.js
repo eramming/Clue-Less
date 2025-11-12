@@ -173,10 +173,16 @@ export function renderPlayersOnBoard(players) {
       typeof p.pos.r === "number" &&
       typeof p.pos.c === "number"
     ) {
-      p.y = p.pos.r;
       p.x = p.pos.c;
+      p.y = p.pos.r;
     }
   }
+  
+  if (board.children.length === 0) {
+    console.warn("Board empty, re-rendering...");
+    renderBoard();
+  }
+
 
   for (let i = 0; i < players.length; i++) {
     const p = players[i];
@@ -190,6 +196,7 @@ export function renderPlayersOnBoard(players) {
     console.log(`Player ${p.name} at (x:${p.x}, y:${p.y}) -> cell index ${index}`);
     // Guard against out-of-range indices
     if (!Number.isFinite(index) || index < 0 || index >= board.children.length) {
+      console.warn(`Index max allowed: ${board.children.length} - 1 ??`)
       console.warn(`Index out of range for ${p.name}: ${index}`);
       continue;
     }
@@ -209,7 +216,6 @@ export function renderPlayersOnBoard(players) {
     el.title = p.name;
     
     cell.appendChild(el);
-    console.log(`✓ Placed ${p.name} at cell ${index}`);
   }
 }
 
