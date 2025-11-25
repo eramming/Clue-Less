@@ -1,11 +1,12 @@
-from email import message
 from Action import Action
 from fastapi import WebSocket
 from ConnHandler import ConnHandler
 from Suggestion import Suggestion
+from GameState import GameState
 from typing import List, Tuple, Union, Dict
 from Room import Room
 from Weapon import Weapon
+from collections.abc import Callable
 from Player import Player
 from logging import getLogger
 
@@ -14,10 +15,9 @@ LOG = getLogger(__name__)
 
 class ConnManager:
 
-    def __init__(self) -> None:
+    def __init__(self, get_game_state: Callable[[None], GameState]) -> None:
         self.player_conns: Dict[str, ConnHandler] = {}
-        # optional reference to owning game (set by game when created)
-        self.game = None
+        self.generate_game_state: Callable[[None], GameState] = get_game_state
 
     # TODO: Returns the number of players in the lobby that are ready to start
     def num_ready(self) -> int:
@@ -27,24 +27,11 @@ class ConnManager:
         return self.player_conns[id]
 
     def connect_player(self, p_id: str, websocket: WebSocket) -> None:
-        # create handler and give it a reference to this manager
-        conn = ConnHandler(p_id, websocket, self.disconnect_player, manager=self)
-        # capture the running event loop (so threaded code can schedule coroutines)
-        import asyncio
-        try:
-            self.loop = asyncio.get_running_loop()
-            LOG.info(f"ConnManager.connect_player captured loop: {self.loop}")
-        except RuntimeError:
-            # not running in event loop
-            self.loop = None
-        # DO NOT start conn.open_conn() - main.py handles WebSocket receives
-        # Starting it here causes "cannot call recv while another coroutine is already waiting"
-        self.player_conns[p_id] = conn 
-
+        self.player_conns[p_id] = ConnHandler(p_id, websocket, self.disconnect_player, manager=self)
 
     def disconnect_player(self, player_id: str) -> None:
         # TODO: add logic to display notice to disonnected player, if forced
-        LOG.info(f"ConnManager.disconnect_player called for {player_id}")
+        LOG.debug(f"Disconnecting {player_id}")
         conn = self.player_conns.pop(player_id, None)
         if not conn:
             return
@@ -70,33 +57,65 @@ class ConnManager:
         except Exception as e:
             LOG.exception(f"Exception scheduling close for {player_id}: {e}")
 
-    # -----------Broadcast--------------
-    async def broadcast(self, message: dict):
-        LOG.info(f"ConnManager.broadcast received: {message}")
-        LOG.info(f"Broadcasting to {len(self.player_conns)} connected players: {list(self.player_conns.keys())}")
-        
-        # If message is a command that needs server-side handling, do it
-        try:
-            if isinstance(message, dict) and "command" in message:
-                cmd = message.get("command")
-                payload = message.get("payload", {})
-                # Handle other commands here if needed
-                pass
-        except Exception as e:
-            LOG.error(f"Error handling command in broadcast: {e}")
 
-        # Broadcast message to all connected clients
+    async def send_hand_privately(self, p: Player, solution: Suggestion):
+            card_names = [c.value for c in p.cards]
+            # Include solution for debugging in frontend console
+            message = {
+                "type": "PLAYER_HAND",
+                "hand": card_names,
+                "solution": {
+                    "room": solution.room.value,
+                    "weapon": solution.weapon.value,
+                    "suspect": solution.suspects.value
+                }
+            }
+            self.send_private_message(p.id, message)
+            LOG.info(f"Sent hand to {p.name}: {card_names}")
+
+    # -----------Broadcast--------------
+    async def broadcast_new_player(self, p: Player) -> None:
+        await self.broadcast_game_state()
+        await self.broadcast({
+            "event": "game_notification",
+            "message": f"👋 {p.name} joined the game",
+            "type": "player_join",
+            "player_name": p.name
+        })
+
+    async def broadcast_movement(self, p: Player, target_pos: Tuple) -> None:
+        await self.broadcast_game_state()
+        await self.broadcast({
+            "event": "game_notification",
+            "message": f"🚶 {p.name} moved to position ({target_pos[0]}, {target_pos[1]})",
+            "type": "move",
+            "player_id": p.id,
+            "player_name": p.name,
+            "position": {"r": int(target_pos[0]), "c": int(target_pos[1])}
+        })
+
+    async def broadcast_game_state(self) -> None:
+        gs: GameState = self.generate_game_state()
+        player_states = [{"id": ps.p_id, "name": ps.p_name, "pos": {"r": ps.r_loc, "c": ps.c_loc}}\
+                         for ps in gs.player_states]
+        update_message = {
+            "event": "game_state_update",
+            "game_state": {
+                "players": player_states,
+                "current_turn_id": gs.turn_indx
+            }
+        }
+        await self.broadcast(update_message)
+
+    async def broadcast(self, message: dict):
         failed_conns = []
-        for player_id, conn in list(self.player_conns.items()):
+        for player_id, conn in self.player_conns.items():
             try:
-                LOG.info(f"Sending to player {player_id}")
                 await conn.send(message)
-                LOG.info(f"Successfully sent to player {player_id}")
             except Exception as e:
                 LOG.error(f"Failed to send to player {player_id}: {e}")
                 failed_conns.append(player_id)
         
-        # Clean up failed connections
         for player_id in failed_conns:
             LOG.warning(f"Removing failed connection for player {player_id}")
             self.disconnect_player(player_id)
@@ -124,23 +143,13 @@ class ConnManager:
     def give_movement_options(self, p_id: str, options: List[Tuple]) -> None:
         raise NotImplementedError()
 
-    def send_private_message(self, player_id: str, message: dict):
+    async def send_private_message(self, player_id: str, message: dict):
         """Send a private message to a single player (safe for both sync and async contexts)."""
-        conn = self.player_conns.get(player_id)
+        conn = self.player_conns[player_id]
         if not conn:
             LOG.warning(f"Cannot send private message — player {player_id} not connected.")
             return
-
-        import asyncio
-        loop = getattr(self, 'loop', None)
-        try:
-            if loop and loop.is_running():
-                asyncio.run_coroutine_threadsafe(conn.send(message), loop)
-            else:
-                asyncio.run(conn.send(message))
-            LOG.info(f"📨 Sent private message to {player_id}: {message}")
-        except Exception as e:
-            LOG.exception(f"Failed to send private message to {player_id}: {e}")
+        conn.send(message)
         
     def send_evidence(self, p_id: str, ev: Union[Room, Weapon, Player, None]) -> None:
         raise NotImplementedError()

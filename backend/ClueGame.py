@@ -15,7 +15,7 @@ class ClueGame(ABC, Thread):
         self.game_id: str = game_id
 
     @abstractmethod
-    def add_player(self, p: Player) -> bool:
+    def can_add_player(self, p: Player) -> bool:
         pass
 
     @abstractmethod

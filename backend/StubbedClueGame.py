@@ -25,7 +25,7 @@ class StubbedClueGame(ClueGame):
         self.solution: Suggestion = None
 
     @override
-    def add_player(self, p: Player) -> bool:
+    def can_add_player(self, p: Player) -> bool:
         # TODO: Either move this method to a different class, or check if the game is active.
         self.players.append(p)
         LOG.info(f"Added player {p.name}. Player count = {len(self.players)}")

@@ -33,6 +33,9 @@ class RoomSpace(BoardSpace):
     def add_player(self, p: Player) -> None:
         self.players.append(p)
 
+    def remove_player(self, id: str) -> None:
+        self.players = [p for p in self.players if p.id != id]
+
     def __str__(self) -> str:
         ppl: str = ",".join(str(p) for p in self.players)
         wpn: str = "n/a" if not self.weapon else self.weapon.value
