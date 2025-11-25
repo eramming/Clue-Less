@@ -4,7 +4,7 @@ from fastapi.responses import FileResponse
 from AppManager import AppManager
 from fastapi.staticfiles import StaticFiles
 from pathlib import Path
-from typing import List, Tuple
+from GameState import GameState
 from Player import Player
 from logging import Logger, getLogger, INFO, basicConfig
 import uuid, argparse, uvicorn
@@ -42,41 +42,17 @@ def create_party():
     state.create_game(game_id)
     return {"game_id": game_id}
 
-async def broadcast_board_state(game: LiveClueGame) -> None:
-    board_state = get_board_state(game)
-    update_message = {
-        "event": "game_state_update",
-        "game_state": {
-            "players": board_state,
-            "current_turn_id": game.get_current_turn_id()
-        }
-    }
-    await game.conn_manager.broadcast(update_message)
-
 @app.post("/game/{game_id}/join")
 async def join_game(game_id: str, player_name: str):
     game: LiveClueGame = state.get_game(game_id)
     if not game: 
         return {"error": "Game not found"}
     p = Player(player_name)
-    wasAdded: bool = game.add_player(p)
+    wasAdded: bool = game.can_add_player(p)
     if not wasAdded:
         LOG.error("Attempted to add player when game was full.")
         return {"error": "Game is full. Player not added."}
     LOG.info(f"Joining game with player_id: {p.id}")
-    await broadcast_board_state(game)
-    
-    try:
-        await game.conn_manager.broadcast({
-            "event": "game_notification",
-            "message": f"👋 {player_name} joined the game",
-            "type": "player_join",
-            "player_name": player_name
-        })
-        LOG.info("Broadcast completed")
-    except Exception as e:
-        LOG.error(f"Failed to broadcast join update: {e}")
-    
     return {"player_id": p.id}
 
 
@@ -86,19 +62,13 @@ def list_players(game_id: str):
 
     Response: [{"id": <uuid>, "name": <player name>}, ...]
     """
-    game = state.get_game(game_id)
+    game: LiveClueGame = state.get_game(game_id)
     if not game:
         return {"error": "Game not found"}
-    return get_board_state(game)
+    gs: GameState = game.get_game_state()
+    return [{"id": ps.p_id, "name": ps.p_name, "pos": {"r": ps.r_loc, "c": ps.c_loc}}\
+            for ps in gs.player_states]
 
-def get_board_state(game: LiveClueGame) -> List[dict]:
-    board_state = []
-    for p in game.get_players():
-        entry = {"id": p.id, "name": p.name}
-        r, c = game.board.p_locs[p.id]
-        entry["pos"] = {"r": r, "c": c}
-        board_state.append(entry)
-    return board_state
 
 
 @app.get("/game/{game_id}/valid_moves/{player_id}")
@@ -119,18 +89,6 @@ def get_valid_moves(game_id: str, player_id: str):
     except Exception as e:
         LOG.error(f"Error getting valid moves for {player_id}: {e}")
         return {"error": str(e)}
-
-async def send_hand(game: LiveClueGame, player_id: str, websocket: WebSocket) -> None:
-    hand = game.get_hand(player_id)
-    card_names = [c.value for c in hand]
-    try:
-        await websocket.send_json({
-            "type": "PLAYER_HAND",
-            "hand": card_names
-        })
-        LOG.info(f"Sent PLAYER_HAND to {player_id}: {card_names}")
-    except Exception as e:
-        LOG.error(f"Failed to send hand to player: {e}")
 
 async def handle_start(game: LiveClueGame) -> None:
     await game.conn_manager.broadcast({"type": "GAME_STARTED"})
@@ -207,7 +165,7 @@ async def make_suggestion(game: LiveClueGame, player_id: str, s: str, w: str) ->
             "message": f"👤 {result['suspect_player_name']} was moved to the {result['suggestion']['room']}",
             "type": "suspect_moved"
         })
-        await broadcast_board_state(game)
+        await game.broadcast_game_state()
     return result
 
 async def handle_suggest(game: LiveClueGame, player_id: str, websocket: WebSocket,
@@ -227,19 +185,7 @@ async def handle_suggest(game: LiveClueGame, player_id: str, websocket: WebSocke
     await advance_turn(game)
     LOG.info(f"Suggestion processed for {game.get_player_name(player_id)}")
 
-async def execute_move(game: LiveClueGame, player_id: str, target_pos: Tuple) -> None:
-    if game.move_player(player_id, target_pos):
-        LOG.info(f"Player {player_id} moved to {target_pos}")
-        player_name = game.get_player_name(player_id)
-        await broadcast_board_state(game)
-        await game.conn_manager.broadcast({
-            "event": "game_notification",
-            "message": f"🚶 {player_name} moved to position ({target_pos[0]}, {target_pos[1]})",
-            "type": "move",
-            "player_id": player_id,
-            "player_name": player_name,
-            "position": {"r": int(target_pos[0]), "c": int(target_pos[1])}
-        })
+
 
 async def advance_turn(game: LiveClueGame) -> None:
     players = game.get_players()
@@ -272,7 +218,7 @@ async def handle_move(game: LiveClueGame, player_id: str, payload: dict) -> None
     if target_pos not in valid_moves:
         send_error("move_error", f"Invalid move. Valid moves: {valid_moves}")
         return
-    await execute_move(game, player_id, target_pos)
+    await game.move_player(player_id, target_pos)
 
 @app.websocket("/ws/{game_id}/{player_id}")
 async def websocket_endpoint(websocket: WebSocket, game_id: str, player_id: str):
@@ -281,10 +227,8 @@ async def websocket_endpoint(websocket: WebSocket, game_id: str, player_id: str)
     if not game:
         await websocket.close(code=4000)
         return
-    game.connect_player(player_id, websocket)
-    LOG.info(f"Player {player_id} connected to game {game_id}")
-    await broadcast_board_state(game)
-    await send_hand(game, player_id, websocket)
+    await game.connect_player(player_id, websocket)
+
 
     try:
         while True:
@@ -430,7 +374,7 @@ async def websocket_endpoint(websocket: WebSocket, game_id: str, player_id: str)
                     pass
             except Exception as e:
                 LOG.error(f"Failed internal cleanup after disconnect: {e}")
-            await broadcast_board_state(game)
+            await game.broadcast_game_state()
             await game.conn_manager.broadcast({
                 "event": "game_notification",
                 "message": f"👋 A player left the game.",
