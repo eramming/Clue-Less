@@ -139,6 +139,32 @@
       border: 1px solid #333;
     }
 
+    .character-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+      gap: 12px;
+      margin-top: 10px;
+    }
+
+    .character-card {
+      border-radius: 8px;
+      padding: 10px;
+      text-align: center;
+      cursor: pointer;
+      border: 2px solid #444;
+      transition: transform 0.1s ease, border-color 0.1s ease;
+    }
+
+    .character-card:hover {
+      transform: translateY(-2px);
+      border-color: #f0d90a;
+    }
+
+    .character-name {
+      font-weight: bold;
+      margin-top: 6px;
+    }
+
     #gameArea {
       display: none;
       flex-direction: column;
@@ -370,6 +396,15 @@
       <div id="gameOverWinner" style="font-size:18px; margin-bottom:10px; color:#eee;"></div>
       <div id="gameOverSolution" style="font-size:14px; margin-bottom:18px; color:#bbb;"></div>
       <button id="gameOverCloseBtn" class="btn-primary" style="min-width:120px;">Close</button>
+    </div>
+  </div>
+
+  <!-- Character Selection Modal -->
+  <div id="characterSelectModal" class="modal" style="display:none;">
+    <div class="modal-content">
+      <h2>Select Your Character</h2>
+      <div id="characterGrid" class="character-grid"></div>
+      <button id="characterSelectCancelBtn">Cancel</button>
     </div>
   </div>
 

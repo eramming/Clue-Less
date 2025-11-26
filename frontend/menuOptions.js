@@ -91,8 +91,90 @@ export async function joinGame() {
         alert("Enter both Game ID and Player Name.");
         return;
     }
-    joinGameHelper(gameId, playerName);
+    // 🔹 Wait for user to pick a character
+    const character = await openCharacterSelect(gameId);
+    if (!character) {
+        alert("You must select a character to join.");
+        return;
+    }
+    joinGameHelper(gameId, playerName, character);
 }
+
+async function openCharacterSelect(game_id) {
+    return new Promise(async (resolve) => {
+        const modal = document.getElementById('characterSelectModal');
+        const grid = document.getElementById('characterGrid');
+        const cancelBtn = document.getElementById('characterSelectCancelBtn');
+
+        if (!modal || !grid) {
+            console.warn("Character selection modal/grid not found in DOM");
+            // Fallback: just continue without selection
+            resolve(null)
+            return;
+        }
+
+        // Clear any previous content
+        grid.innerHTML = "";
+        let available_chars = [];
+        try {
+            const res = await fetch(`/game/${game_id}/available_characters`);
+            const data = await res.json();
+            available_chars = data.available_characters || [];
+            console.log(`Available Characters: ${JSON.stringify(available_chars)}`);
+        } catch (e) {
+            console.error("Failed to fetch characters:", e);
+            resolve(null);
+            return;
+        }
+        
+        available_chars.forEach((character, idx) => {
+            const card = document.createElement('div');
+            card.className = 'character-card';
+            
+            // Use your existing color helper if you want consistent colors
+            const color = typeof getPlayerColor === 'function'
+                ? getPlayerColor(idx)
+                : '#444';
+
+            card.style.background = '#333';
+            
+            const swatch = document.createElement('div');
+            swatch.style.width = '40px';
+            swatch.style.height = '40px';
+            swatch.style.borderRadius = '50%';
+            swatch.style.margin = '0 auto';
+            swatch.style.backgroundColor = color;
+
+            const nameEl = document.createElement('div');
+            nameEl.className = 'character-name';
+            nameEl.textContent = character;
+
+            card.appendChild(swatch);
+            card.appendChild(nameEl);
+
+            card.addEventListener('click', () => {
+                // store globally if you want later
+                window.selectedCharacter = character;
+
+                modal.style.display = 'none';
+                resolve(character)
+            });
+
+            grid.appendChild(card);
+        });
+
+        if (cancelBtn) {
+            cancelBtn.onclick = () => {
+                modal.style.display = 'none';
+                // Optionally abort or still continue without selection:
+                resolve(null)
+            };
+        }
+
+        modal.style.display = 'flex';
+    });
+}
+
 
 export async function createGame() {
     const playerNameInput = document.getElementById("cPlayerName");
@@ -128,10 +210,17 @@ export async function createGame() {
     const data = await res.json();
     if (statusEl) statusEl.textContent = `Game created. Joining...`;
     log(`✅ Created game: ${JSON.stringify(data)}`);
-    joinGameHelper(data.game_id, playerName);
+
+    // 🔹 Wait for user to pick a character
+    const character = await openCharacterSelect(data.game_id);
+    if (!character) {
+        alert("You must select a character to join.");
+        return;
+    }
+    joinGameHelper(data.game_id, playerName, character);
 }
 
-async function joinGameHelper(gameId, playerName) {
+async function joinGameHelper(gameId, playerName, character) {
     const status = document.getElementById("status");
     const gameArea = document.getElementById("gameArea");
     if (!status || !gameArea) {
@@ -139,11 +228,12 @@ async function joinGameHelper(gameId, playerName) {
         return;
     }
 
-    log(`Joining game ${gameId} as ${playerName}...`);
+    log(`Joining game ${gameId} with name ${playerName} as character ${character}...`);
 
     let res;
     try {
-        res = await fetch(`/game/${gameId}/join?player_name=${playerName}`, { method: "POST" });
+        res = await fetch(`/game/${gameId}/join?player_name=${playerName}&character=${encodeURIComponent(character)}`,
+                          { method: "POST" });
     } catch (e) {
         log(`❌ Network error joining game: ${e}`);
         status.textContent = "Join failed (network).";

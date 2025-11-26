@@ -42,12 +42,22 @@ def create_party():
     state.create_game(game_id)
     return {"game_id": game_id}
 
+@app.get("/game/{game_id}/available_characters")
+def available_characters(game_id: str):
+    game: LiveClueGame = state.get_game(game_id)
+    if not game:
+        return {"error": "Game not found"}
+    LOG.info(f"Available Characters: {game.available_characters()}")
+    return {"available_characters": game.available_characters()}
+
 @app.post("/game/{game_id}/join")
-async def join_game(game_id: str, player_name: str):
+async def join_game(game_id: str, player_name: str, character: str):
     game: LiveClueGame = state.get_game(game_id)
     if not game: 
         return {"error": "Game not found"}
-    p = Player(player_name)
+    if character not in [s.value for s in Suspect]:
+        return {"error": f"Invalid character selection: {character}"}
+    p = Player(player_name, character=Suspect(character))
     wasAdded: bool = game.can_add_player(p)
     if not wasAdded:
         LOG.error("Attempted to add player when game was full.")
