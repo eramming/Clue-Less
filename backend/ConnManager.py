@@ -104,7 +104,7 @@ class ConnManager:
                 "solution": {
                     "room": solution.room.value,
                     "weapon": solution.weapon.value,
-                    "suspect": solution.suspects.value
+                    "suspect": solution.suspect.value
                 }
             }
             await self.send_private_message(p.id, message)
@@ -144,18 +144,49 @@ class ConnManager:
         }
         await self.broadcast(update_message)
 
-    async def broadcast(self, message: dict):
-        failed_conns = []
-        for player_id, conn in self.player_conns.items():
-            try:
-                await conn.send(message)
-            except Exception as e:
-                LOG.error(f"Failed to send to player {player_id}: {e}")
-                failed_conns.append(player_id)
-        
-        for player_id in failed_conns:
-            LOG.warning(f"Removing failed connection for player {player_id}")
-            self.disconnect_player(player_id)
+    async def broadcast_accusation(self, pname: str, accusation: Suggestion) -> None:
+        (s, w, r) = accusation.as_tuple() 
+        accusation_msg = f"⚖️ {pname} accuses: {s} with the {w} in the {r}"
+        await self.broadcast({
+            "event": "game_notification",
+            "message": accusation_msg,
+            "type": "accusation",
+            "player_name": pname
+        })
+
+    async def broadcast_winner(self, pname: str, accusation: Suggestion) -> None:
+        await self.broadcast_accusation(pname, accusation)
+        (s, w, r) = accusation.as_tuple()
+        await self.broadcast({
+            "event": "game_notification",
+            "message": f"🏆 {pname} made a correct accusation and wins!",
+            "type": "win",
+            "winner": pname,
+            "solution": {"room": r, "weapon": w, "suspect": s}
+        })
+
+    async def end_game(self, pname: str, soln: Suggestion) -> None:
+        (s, w, r) = soln.as_tuple()
+        await self.broadcast({
+            "event": "GAME_OVER",
+            "winner": pname,
+            "solution": {"room": r, "weapon": w, "suspect": s}
+        })
+
+    async def broadcast_wrong_accusation(self, pname: str, accusation: Suggestion) -> None:
+        await self.broadcast_accusation(pname, accusation)
+        (s, w, r) = accusation.as_tuple()
+        await self.broadcast({
+            "event": "game_notification",
+            "message": f"❌ {pname}'s accusation was wrong. They are disqualified.",
+            "type": "disqualified",
+            "player_name": pname, 
+            "accusation": {"room": r, "weapon": w, "suspect": s}
+        })
+
+    async def broadcast(self, message: dict) -> None:
+        for conn in self.player_conns.values():
+            await conn.send(message)
     
     # ----------Multicast----------
     def share_updates_with_others(self, originating_id: str, action: Action) -> None:
