@@ -20,7 +20,7 @@ LOG: Logger = getLogger(__name__)
 LOG.setLevel(INFO)
 
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
-state: GameRegistry = GameRegistry()
+registry: GameRegistry = GameRegistry()
 app = FastAPI()
 app.add_middleware(
     CORSMiddleware, 
@@ -39,12 +39,12 @@ def read_root():
 @app.post("/game")
 def create_party():
     game_id = str(uuid.uuid4())
-    state.create_game(game_id)
+    registry.create_game(game_id)
     return {"game_id": game_id}
 
 @app.get("/game/{game_id}/available_characters")
 def available_characters(game_id: str):
-    game: LiveClueGame = state.get_game(game_id)
+    game: LiveClueGame = registry.get_game(game_id)
     if not game:
         return {"error": "Game not found"}
     LOG.info(f"Available Characters: {game.available_characters()}")
@@ -52,7 +52,7 @@ def available_characters(game_id: str):
 
 @app.post("/game/{game_id}/join")
 async def join_game(game_id: str, player_name: str, character: str):
-    game: LiveClueGame = state.get_game(game_id)
+    game: LiveClueGame = registry.get_game(game_id)
     if not game: 
         return {"error": "Game not found"}
     if character not in [s.value for s in Suspect]:
@@ -71,7 +71,7 @@ def list_players(game_id: str):
 
     Response: [{"id": <uuid>, "name": <player name>}, ...]
     """
-    game: LiveClueGame = state.get_game(game_id)
+    game: LiveClueGame = registry.get_game(game_id)
     if not game:
         return {"error": "Game not found"}
     gs: GameState = game.get_game_state()
@@ -81,7 +81,7 @@ def list_players(game_id: str):
 @app.get("/game/{game_id}/valid_moves/{player_id}")
 def get_valid_moves(game_id: str, player_id: str):
     """Return valid moves for a player."""
-    game: LiveClueGame = state.get_game(game_id)
+    game: LiveClueGame = registry.get_game(game_id)
     if not game:
         return {"error": "Game not found"}
     if not game.is_players_turn(player_id):
@@ -95,12 +95,11 @@ def get_valid_moves(game_id: str, player_id: str):
         "valid_moves": [{"r": int(r), "c": int(c)} for r, c in valid_moves],
         "current_position": {"r": game.board.p_locs[player_id][0], "c": game.board.p_locs[player_id][1]} if player_id in game.board.p_locs else None
     }
-    
 
 @app.websocket("/ws/{game_id}/{player_id}")
 async def websocket_endpoint(websocket: WebSocket, game_id: str, player_id: str):
     await websocket.accept()
-    game: LiveClueGame = state.get_game(game_id)
+    game: LiveClueGame = registry.get_game(game_id)
     if not game:
         await websocket.close(code=4000)
         return
@@ -110,18 +109,9 @@ async def websocket_endpoint(websocket: WebSocket, game_id: str, player_id: str)
     await p_sesh.run()
 
 
-@app.get("/internal/broadcasts/{game_id}")
-def get_broadcasts(game_id: str):
-    """Debug endpoint: return last broadcasts for a game's ConnManager."""
-    game = state.get_game(game_id)
-    if not game or not hasattr(game, "conn_manager"):
-        return {"broadcasts": []}
-    return {"broadcasts": game.conn_manager.last_broadcasts}
-
-    
 def run (host: str = "127.0.0.1", port: int = 8000, reload: bool = True) -> None:
     uvicorn.run(app, host=host, port=port, reload=reload)
-    
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Run Clue-Less Backend")
     parser.add_argument("--host", "-H", default="127.0.0.1", help="Host to Serve on")
@@ -129,4 +119,3 @@ if __name__ == "__main__":
     parser.add_argument("--no-reload", action="store_true", help="Disable auto-reload")
     args = parser.parse_args()
     run(host=args.host, port=args.port, reload= not args.no_reload)
-    

@@ -30,6 +30,43 @@ class ConnManager:
         self.player_conns[p_id] = ConnHandler(p_id, websocket, self.disconnect_player, manager=self)
 
     def disconnect_player(self, player_id: str) -> None:
+        # COMMENTED CODE BELOW WAS COPIED FROM ANOTHER FILE.
+        # IT IS WRONG IN SO MANY WAYS, BUT MAY OFFER A GOOD REMINDER
+        # OF THINGS THAT NEED TO BE DONE IN THIS FUNCTION
+
+        # self.game.remove_player(self.p_id)
+        # # Also remove from any room/passages occupancy if present
+        # try:
+        #     grid = self.game.board.board
+        #     for r in range(getattr(self.game.board, 'board_height', 0)):
+        #         for c in range(getattr(self.game.board, 'board_width', 0)):
+        #             space = grid[r, c]
+        #             # Passageway has single player attr
+        #             if hasattr(space, 'player') and getattr(space, 'player') is not None and getattr(space.player, 'id', None) == self.p_id:
+        #                 space.player = None
+        #             # RoomSpace holds list of players
+        #             if hasattr(space, 'players') and isinstance(space.players, list):
+        #                 space.players = [p for p in space.players if getattr(p, 'id', None) != self.p_id]
+        # except Exception:
+        #     pass
+        # # Adjust current turn index if necessary
+        # try:
+        #     if self.game.players:
+        #         # If turn belonged to disconnected player, advance to next
+        #         cur_id = getattr(self.game, 'get_current_turn_id', lambda: None)()
+        #         if cur_id is None or all(p.id != cur_id for p in self.game.players):
+        #             self.game.increment_turn()
+        # except Exception:
+        #     pass
+        # except Exception as e:
+        #     LOG.error(f"Failed internal cleanup after disconnect: {e}")
+        # await self.game.broadcast_game_state()
+        # await self.game.conn_manager.broadcast({
+        #     "event": "game_notification",
+        #     "message": f"👋 A player left the game.",
+        #     "type": "player_left"
+        # })
+
         # TODO: add logic to display notice to disonnected player, if forced
         LOG.debug(f"Disconnecting {player_id}")
         conn = self.player_conns.pop(player_id, None)
