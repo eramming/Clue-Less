@@ -40,10 +40,8 @@ class ConnHandler:
 
     async def send(self, payload: dict) -> None:
         try:
-            LOG.info(f"ConnHandler[{self.p_id}] sending payload: {payload}")
             if self.ws.client_state.CONNECTED:
                 await self.ws.send_json(payload)
-                LOG.info(f"ConnHandler[{self.p_id}] successfully sent payload")
             else:
                 LOG.warning(f"ConnHandler[{self.p_id}] WebSocket not connected")
                 self.on_disconnect(self.p_id)

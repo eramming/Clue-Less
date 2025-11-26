@@ -8,7 +8,7 @@ from GameState import GameState
 from Player import Player
 from logging import Logger, getLogger, INFO, basicConfig
 import uuid, argparse, uvicorn
-from Suspects import Suspects
+from Suspect import Suspect
 from Weapon import Weapon
 from LiveClueGame import LiveClueGame
 
@@ -79,16 +79,15 @@ def get_valid_moves(game_id: str, player_id: str):
         return {"error": "Game not found"}
     if not game.is_players_turn(player_id):
         return {"valid_moves": [], "reason": "Not your turn"}
-    try:
-        valid_moves = game.get_valid_moves(player_id)
-        LOG.info(f"Valid moves for {game.get_player_name(player_id)}:\n{valid_moves}")
-        return {
-            "valid_moves": [{"r": int(r), "c": int(c)} for r, c in valid_moves],
-            "current_position": {"r": int(game.board.p_locs[player_id][0]), "c": int(game.board.p_locs[player_id][1])} if player_id in game.board.p_locs else None
-        }
-    except Exception as e:
-        LOG.error(f"Error getting valid moves for {player_id}: {e}")
-        return {"error": str(e)}
+    if player_id not in [p.id for p in game.players]:
+        return {"error": f"Player {player_id} not in game {game_id}."}
+    
+    valid_moves = game.valid_moves(player_id)
+    LOG.info(f"Valid moves for {game.get_player_name(player_id)}:\n{valid_moves}")
+    return {
+        "valid_moves": [{"r": int(r), "c": int(c)} for r, c in valid_moves],
+        "current_position": {"r": game.board.p_locs[player_id][0], "c": game.board.p_locs[player_id][1]} if player_id in game.board.p_locs else None
+    }
 
 async def handle_start(game: LiveClueGame) -> None:
     await game.conn_manager.broadcast({"type": "GAME_STARTED"})
@@ -145,7 +144,7 @@ async def disprove_suggestion(result: dict, websocket: WebSocket, game: LiveClue
         })
 
 async def make_suggestion(game: LiveClueGame, player_id: str, s: str, w: str) -> dict:
-    result = game.make_suggestion(player_id, Suspects(s), Weapon(w))
+    result = game.make_suggestion(player_id, Suspect(s), Weapon(w))
     if "error" in result:
         send_error("suggest_error", result["error"])
         return
@@ -176,7 +175,7 @@ async def handle_suggest(game: LiveClueGame, player_id: str, websocket: WebSocke
     suspect_value = payload.get("suspect")
     weapon_value = payload.get("weapon")
     if (not suspect_value or not weapon_value
-        or not any(suspect_value == s.value for s in Suspects)
+        or not any(suspect_value == s.value for s in Suspect)
         or not any(weapon_value == w.value for w in Weapon)):
         send_error("suggest_error", "Invalid or missing suspect or weapon")
         return
@@ -205,7 +204,7 @@ async def advance_turn(game: LiveClueGame) -> None:
 
 async def handle_move(game: LiveClueGame, player_id: str, payload: dict) -> None:
     if not game.is_players_turn(player_id):
-        send_error("move_error", "Not your turn")
+        send_error("move_error", f"Not your turn. Turn: {game.get_current_turn_id()}")
         return
     target_r = payload.get("r")
     target_c = payload.get("c")
@@ -214,11 +213,10 @@ async def handle_move(game: LiveClueGame, player_id: str, payload: dict) -> None
         return
     target_pos = (int(target_r), int(target_c))
     
-    valid_moves = game.get_valid_moves(player_id)
-    if target_pos not in valid_moves:
-        send_error("move_error", f"Invalid move. Valid moves: {valid_moves}")
-        return
-    await game.move_player(player_id, target_pos)
+    was_moved: bool = await game.move_player(player_id, target_pos)
+    if not was_moved:
+        send_error("move_error", f"Invalid move.")
+    
 
 @app.websocket("/ws/{game_id}/{player_id}")
 async def websocket_endpoint(websocket: WebSocket, game_id: str, player_id: str):

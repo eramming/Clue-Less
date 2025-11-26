@@ -70,7 +70,7 @@ class ConnManager:
                     "suspect": solution.suspects.value
                 }
             }
-            self.send_private_message(p.id, message)
+            await self.send_private_message(p.id, message)
             LOG.info(f"Sent hand to {p.name}: {card_names}")
 
     # -----------Broadcast--------------
@@ -149,7 +149,7 @@ class ConnManager:
         if not conn:
             LOG.warning(f"Cannot send private message — player {player_id} not connected.")
             return
-        conn.send(message)
+        await conn.send(message)
         
     def send_evidence(self, p_id: str, ev: Union[Room, Weapon, Player, None]) -> None:
         raise NotImplementedError()

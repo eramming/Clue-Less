@@ -88,7 +88,7 @@ async function handleCellClick(r, c) {
     
     // Check if it's this player's turn
     if (window.currentTurnId !== playerId) {
-        console.log("Not your turn");
+        console.log(`Not your turn. Turn: ${window.currentTurnId}`);
         return;
     }
     

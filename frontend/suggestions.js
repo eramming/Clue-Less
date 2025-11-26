@@ -53,7 +53,7 @@ export function initializeSuggestionModal() {
     }
 
     // Build suspects from enums with a safe fallback
-    const suspectsEnum = Enums.Suspects && typeof Enums.Suspects === 'object' ? Enums.Suspects : {};
+    const suspectsEnum = Enums.Suspect && typeof Enums.Suspect === 'object' ? Enums.Suspect : {};
     const suspects = Object.values(suspectsEnum);
     if (!suspects.length) {
         suspects.push(

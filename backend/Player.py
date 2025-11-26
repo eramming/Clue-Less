@@ -2,7 +2,7 @@ from uuid import uuid4
 from Suggestion import Suggestion
 from Weapon import Weapon
 from Room import Room
-from Suspects import Suspects
+from Suspect import Suspect
 from typing import List, Union
 
 
@@ -10,8 +10,9 @@ class Player:
     def __init__(self, name: str):
         self.id: str = str(uuid4())
         self.name: str = name
-        self.cards: List[Union[Weapon, Room, Suspects]] = []
+        self.cards: List[Union[Weapon, Room, Suspect]] = []
         self.is_disqualified: bool = False
+        self.character: Suspect = None
 
     def set_cards(self, cards: Suggestion) -> None:
         self.cards = cards
