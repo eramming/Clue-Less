@@ -7,12 +7,12 @@ from typing import List, Union
 
 
 class Player:
-    def __init__(self, name: str):
+    def __init__(self, name: str, character: Union[Suspect, None] = None):
         self.id: str = str(uuid4())
         self.name: str = name
         self.cards: List[Union[Weapon, Room, Suspect]] = []
         self.is_disqualified: bool = False
-        self.character: Suspect = None
+        self.character: Suspect = character
 
     def set_cards(self, cards: Suggestion) -> None:
         self.cards = cards

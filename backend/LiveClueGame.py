@@ -47,7 +47,8 @@ class LiveClueGame(ClueGame):
         # TODO: Might want some guards against adding mid-game.
         if len(self.players) <= 5:
             self.connecting_players[p.id] = p
-            LOG.info(f"Player eligible to be added: {p.name}. New player count = {len(self.players) + 1}")
+            LOG.info(f"Player eligible to be added: {p.name} playing as {p.character.value}. "
+                     f"New player count = {len(self.players) + 1}")
             return True
         LOG.info(f"Cannot add player. Game already at max player count (6).")
         return False
@@ -83,6 +84,9 @@ class LiveClueGame(ClueGame):
             if p.id == p_id:
                 return p
         return None
+    
+    def available_characters(self) -> List[str]:
+        return list(set([s.value for s in Suspect]) - {p.character.value for p in self.players})
     
     def increment_turn(self) -> None:
         self.turn_indx = (self.turn_indx + 1) % len(self.players)
@@ -307,7 +311,6 @@ class LiveClueGame(ClueGame):
         return self.players[self.turn_indx].id
     
     def is_players_turn(self, player_id: str) -> bool:
-        LOG.info(f"Players: {self.players}")
         if not self.players:
             return None
         return self.players[self.turn_indx].id == player_id
