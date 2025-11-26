@@ -7,7 +7,7 @@ from typing import List, override, Tuple, Union, Dict
 from ClueGame import ClueGame
 from Room import Room
 from Weapon import Weapon
-from Suspects import Suspects
+from Suspect import Suspect
 from Suggestion import Suggestion
 from Action import Action
 from ConnManager import ConnManager
@@ -27,7 +27,6 @@ class LiveClueGame(ClueGame):
         self.conn_manager: ConnManager = ConnManager(self.get_game_state)
         self.unsolved: bool = True
         self.solution: Suggestion = self._generate_rand_soln()
-        self.hands: Dict[str, List[Union[Room, Weapon, Suspects]]] = {}
         self.turn_indx: int = 0
         self.connecting_players: Dict[str, Player] = {}
 
@@ -38,7 +37,7 @@ class LiveClueGame(ClueGame):
         """
         sol_room = random.choice(list(Room))
         sol_weapon = random.choice(list(Weapon))
-        sol_suspect = random.choice(list(Suspects))
+        sol_suspect = random.choice(list(Suspect))
         self.solution = Suggestion(sol_weapon, sol_room, sol_suspect)
         LOG.info(f"🔐 Solution: Room={sol_room.value}, Weapon={sol_weapon.value}, Suspect={sol_suspect.value}")
         return self.solution
@@ -85,9 +84,6 @@ class LiveClueGame(ClueGame):
                 return p
         return None
     
-    def get_hand(self, player_id: str) -> List:
-        return self.hands[player_id]
-    
     def increment_turn(self) -> None:
         self.turn_indx = (self.turn_indx + 1) % len(self.players)
 
@@ -119,7 +115,7 @@ class LiveClueGame(ClueGame):
 
         # Receive Player X's Action: movement and suggestion
         # Legacy synchronous path not used in websocket version; skip undefined call
-        act: Action = Action(Suggestion(Weapon.DAGGER, Room.STUDY, list(Suspects)[0]), (0,0))  # placeholder
+        act: Action = Action(Suggestion(Weapon.DAGGER, Room.STUDY, list(Suspect)[0]), (0,0))  # placeholder
 
         # Update board
         self.update_board(player, act.new_loc)
@@ -148,7 +144,7 @@ class LiveClueGame(ClueGame):
         for p in self.players:
             r, c = self.board.p_locs[p.id]            
             player_states.append(PlayerState(p.id, p.name, r, c))
-        return GameState(player_states, self.turn_indx)
+        return GameState(player_states, self.get_current_turn_id())
     
 
     async def _redeal_cards(self) -> None:
@@ -158,7 +154,7 @@ class LiveClueGame(ClueGame):
         """
         all_rooms = [r for r in Room if r != self.solution.room]
         all_weapons = [w for w in Weapon if w != self.solution.weapon]
-        all_suspects = [s for s in Suspects if s != self.solution.suspects]
+        all_suspects = [s for s in Suspect if s != self.solution.suspects]
         deck = all_rooms + all_weapons + all_suspects
         random.shuffle(deck)
 
@@ -183,7 +179,7 @@ class LiveClueGame(ClueGame):
     
 
             
-    def make_suggestion(self, player_id: str, suspect: Suspects, weapon: Weapon) -> dict:
+    def make_suggestion(self, player_id: str, suspect: Suspect, weapon: Weapon) -> dict:
         """
         Make a suggestion. Player must be in a room.
         Returns dict with suggestion details and disprove results.
@@ -261,9 +257,7 @@ class LiveClueGame(ClueGame):
         for offset in range(1, num_players):
             check_idx = (suggesting_idx + offset) % num_players
             player = self.players[check_idx]
-            
-            # Get player's hand
-            hand = self.hands.get(player.id, [])
+            hand = player.cards
             
             # Check if they have any of the suggested cards
             matching_cards = []
@@ -313,6 +307,7 @@ class LiveClueGame(ClueGame):
         return self.players[self.turn_indx].id
     
     def is_players_turn(self, player_id: str) -> bool:
+        LOG.info(f"Players: {self.players}")
         if not self.players:
             return None
         return self.players[self.turn_indx].id == player_id

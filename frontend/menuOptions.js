@@ -1,6 +1,6 @@
 import { log, titleCase } from "./utilities.js";
 import { renderBoard, renderPlayersOnBoard, highlightValidMoves } from "./renderBoard.js";
-import { GameCommand, Room, Weapon, Suspects } from "./enums.js";
+import { GameCommand, Room, Weapon, Suspect } from "./enums.js";
 // --- Accusation Panel Initialization & Turn Gating ---
 function initAccusationPanel() {
     const susSel = document.getElementById('accuseSuspectSelect');
@@ -13,7 +13,7 @@ function initAccusationPanel() {
         while (sel.options.length > 1) sel.remove(1);
     };
     reset(susSel); reset(wpnSel); reset(roomSel);
-    const suspectsVals = Object.values(Suspects || {});
+    const suspectsVals = Object.values(Suspect || {});
     const weaponVals = Object.values(Weapon || {});
     const roomVals = Object.values(Room || {});
     suspectsVals.forEach(v => { const o=document.createElement('option'); o.value=v; o.textContent=v; susSel.appendChild(o); });
@@ -261,7 +261,8 @@ async function joinGameHelper(gameId, playerName) {
                         // render on-board markers if pos available
                         try { 
                             log("Rendering players on board...");
-                            renderPlayersOnBoard(players); 
+                            renderPlayersOnBoard(players);
+                            highlightValidMoves();
                         } catch (e) { 
                             log(`Error rendering on board: ${e}`);
                         }
@@ -291,7 +292,7 @@ async function joinGameHelper(gameId, playerName) {
             const players = msg.game_state.players;
             log(`📍 Received game_state_update with ${players.length} players: ${JSON.stringify(players)}`);
             window.currentPlayers = players;
-            if (msg.game_state.current_turn_id) {
+            if (msg.game_state && msg.game_state.current_turn_id !== undefined && msg.game_state.current_turn_id !== null) {
                 window.currentTurnId = msg.game_state.current_turn_id;
                 renderCurrentTurn(players, window.currentTurnId);
                 highlightValidMoves(); // Update valid move highlights
@@ -302,7 +303,7 @@ async function joinGameHelper(gameId, playerName) {
             log(`✅ Rendered ${players.length} players on board`);
         } else if ((msg.event === "turn_update") || (msg.type === "TURN_UPDATE")) {
             const turnId = msg.current_turn_id;
-            if (turnId) {
+            if (turnId !== undefined && turnId !== null) {
                 window.currentTurnId = turnId;
                 renderCurrentTurn(window.currentPlayers || [], turnId);
                 renderPlayers(window.currentPlayers || []);
@@ -483,7 +484,7 @@ function renderPlayers(players) {
         }
 
         // Mark whose turn it is
-        const isTurn = window.currentTurnId && p.id === window.currentTurnId;
+        const isTurn = window.currentTurnId !== null && window.currentTurnId !== undefined && p.id === window.currentTurnId;
         if (isTurn) {
             const turnBadge = document.createElement('span');
             turnBadge.className = 'turn-badge';
@@ -597,7 +598,7 @@ export function renderPlayerHand(hand) {
     suspectList.innerHTML = "";
     const roomVals = Object.values(Room);
     const weaponVals = Object.values(Weapon);
-    const suspectVals = Object.values(Suspects);
+    const suspectVals = Object.values(Suspect);
     
     hand.forEach(card => {
         if (roomVals.includes(card)) {

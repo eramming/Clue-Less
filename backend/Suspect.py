@@ -1,6 +1,6 @@
 from enum import Enum
 
-class Suspects(Enum):
+class Suspect(Enum):
     MISS_SCARLETT = "Miss Scarlett"
     COLONEL_MUSTARD = "Colonel Mustard"
     MRS_WHITE = "Mrs. White"

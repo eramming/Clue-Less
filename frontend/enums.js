@@ -31,8 +31,8 @@ export const Weapon = Object.freeze({
   WRENCH: "wrench"
 });
 
-// This needs to reflect `backend/Suspects.py
-export const Suspects = Object.freeze({
+// This needs to reflect `backend/Suspect.py
+export const Suspect = Object.freeze({
   MISS_SCARLETT: "Miss Scarlett",
   COLONEL_MUSTARD: "Colonel Mustard",
   MRS_WHITE: "Mrs. White",
