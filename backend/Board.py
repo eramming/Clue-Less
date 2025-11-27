@@ -85,7 +85,16 @@ class Board:
         return r % 2 == 0 and c % 2 == 0
     
     def remove_player(self, player_id: str) -> None:
+        r, c = self.p_locs[player_id]
+        space = self.board[r, c]
+        self._remove_player_from_space(player_id, space)
         del self.p_locs[player_id]
+
+    def _remove_player_from_space(self, p_id: str, space: BoardSpace) -> None:
+        if isinstance(space, Passageway):
+            space.player = None
+        elif isinstance(space, RoomSpace):
+            space.remove_player(p_id)
 
     def valid_moves(self, player_id: str) -> List[Tuple[int, int]]:
         """
@@ -153,25 +162,18 @@ class Board:
             LOG.warning(f"Invalid move for {p_id}: {target_pos} not in {valid_moves}")
             return False
         
-        # Get current position
         old_r, old_c = self.p_locs[p_id]
         new_r, new_c = target_pos
         
-        # Remove player from old location
         old_space = self.board[old_r, old_c]
-        if isinstance(old_space, Passageway):
-            old_space.player = None
-        elif isinstance(old_space, RoomSpace):
-            old_space.remove_player(p_id)
+        self._remove_player_from_space(p_id, old_space)
         
-        # Add player to new location
         new_space = self.board[new_r, new_c]
         if isinstance(new_space, Passageway):
             new_space.player = player
         elif isinstance(new_space, RoomSpace):
             new_space.add_player(player)
         
-        # Update position tracking
         self.p_locs[p_id] = (new_r, new_c)
         
         LOG.info(f"Moved player {player.name} from ({old_r},{old_c}) to ({new_r},{new_c})")

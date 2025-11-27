@@ -24,7 +24,7 @@ class PlayerSession:
                 await self.handle_message(data)
         except WebSocketDisconnect:
             LOG.warning(f"Websocket disconnect. {self.p_id} left game {self.game.game_id}.")
-            self.game.remove_player(self.p_id)
+            await self.game.remove_player(self.p_id)
 
 
     async def handle_message(self, data: dict) -> None:
@@ -137,25 +137,8 @@ class PlayerSession:
             return
         result = await self.make_suggestion(suspect_value, weapon_value)
         await self.disprove_suggestion(result)
-        await self.advance_turn()
+        await self.game.increment_turn()
         LOG.info(f"Suggestion processed for {self.game.get_player_name(self.p_id)}")
-
-
-    async def advance_turn(self) -> None:
-        players = self.game.get_players()
-        self.game.increment_turn()
-        turn_indx = self.game.turn_indx
-        order = [{"id": p.id, "name": p.name} for p in players]
-        current_id = players[turn_indx].id
-        next_player_name = players[turn_indx].name
-        turn_payload = {"event": "turn_update", "current_turn_id": current_id, "order": order}
-        await self.game.conn_manager.broadcast(turn_payload)
-        await self.game.conn_manager.broadcast({
-            "event": "game_notification",
-            "message": f"🎯 It's {next_player_name}'s turn",
-            "type": "turn_change"
-        })
-        LOG.info(f"Turn advanced to {current_id}")
 
 
     async def handle_accuse(self, payload: dict) -> None:

@@ -89,23 +89,18 @@ class LiveClueGame(ClueGame):
     
     async def increment_turn(self) -> None:
         self.turn_indx = (self.turn_indx + 1) % len(self.players)
-        # Skip disqualified players
-        for _ in range(len(self.get_players())):
-            cur_id = self.get_current_turn_id()
-            cur_player = next((p for p in self.get_players() if p.id == cur_id), None)
-            if cur_player and getattr(cur_player, 'is_disqualified', False):
-                self.increment_turn()
-            else:
-                break
-        # Broadcast new turn
-        order = [{"id": p.id, "name": p.name} for p in self.get_players()]
-        current_id = self.get_current_turn_id()
-        await self.conn_manager.broadcast({"event": "turn_update", "current_turn_id": current_id, "order": order})
+        while self.players[self.turn_indx].is_disqualified():
+            self.turn_indx = (self.turn_indx + 1) % len(self.players)
+        player_up: Player = self.players[self.turn_indx]
+        await self.conn_manager.broadcast_new_turn(player_up, self.players)
+        LOG.info(f"Turn advanced to {player_up.name}")
+        
 
-    def remove_player(self, player_id: str) -> None:
+    async def remove_player(self, player_id: str) -> None:
         self.players = [p for p in self.players if p.id != player_id]
         self.board.remove_player(player_id)
-        self.conn_manager.disconnect_player(player_id)
+        await self.conn_manager.disconnect_player(player_id)
+        await self.conn_manager.broadcast_game_state()
 
     async def broadcast_game_state(self) -> None:
         await self.conn_manager.broadcast_game_state()
@@ -261,14 +256,14 @@ class LiveClueGame(ClueGame):
             self.conn_manager.broadcast_wrong_accusation(pname, accusation)
             self._get_player_by_id(p_id).set_disqualified()
             if all([p.is_disqualified for p in self.players]):
-                self.end_game("No one wins")
+                await self.end_game("No one wins")
             else:
-                self.increment_turn()
+                await self.increment_turn()
 
-    def end_game(self, winner_name: str) -> None:
+    async def end_game(self, winner_name: str) -> None:
         for p in self.players:
             p.set_disqualified()
-        self.conn_manager.end_game(winner_name, self.solution)
+        await self.conn_manager.end_game(winner_name, self.solution)
 
     # ---- Turn helpers for frontend ----
     def get_turn_order_ids(self) -> List[str]:
