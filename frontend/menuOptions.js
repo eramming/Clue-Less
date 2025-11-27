@@ -19,7 +19,6 @@ function initAccusationPanel() {
     suspectsVals.forEach(v => { const o=document.createElement('option'); o.value=v; o.textContent=v; susSel.appendChild(o); });
     weaponVals.forEach(v => { const o=document.createElement('option'); o.value=v; o.textContent=titleCase(v); wpnSel.appendChild(o); });
     roomVals.forEach(v => { const o=document.createElement('option'); o.value=v; o.textContent=titleCase(v); roomSel.appendChild(o); });
-    log('[Accuse] Populating accusation selects. source sizes:', suspectsVals.length, weaponVals.length, roomVals.length, ' -> option counts:', susSel.options.length, wpnSel.options.length, roomSel.options.length);
     accuseBtn.onclick = () => {
         const suspect = susSel.value, weapon = wpnSel.value, room = roomSel.value;
         if (!suspect || !weapon || !room) { alert('Select suspect, weapon, and room'); return; }
@@ -57,7 +56,6 @@ function updateAccusationTurnState() {
     btn.disabled = disabled; btn.style.opacity = disabled ? '0.5' : '1';
     hint.textContent = disabled ? 'Available on your turn.' : 'Make an accusation if you think you know the solution.';
     hint.style.color = disabled ? '#888' : '#f0d90a';
-    log('[Accuse] Turn state updated. disabled=', disabled);
 }
 // Populate accusation selects as soon as DOM is ready too (defensive against timing issues)
 if (document.readyState === 'loading') {

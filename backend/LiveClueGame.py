@@ -89,7 +89,7 @@ class LiveClueGame(ClueGame):
     
     async def increment_turn(self) -> None:
         self.turn_indx = (self.turn_indx + 1) % len(self.players)
-        while self.players[self.turn_indx].is_disqualified():
+        while self.players[self.turn_indx].is_disqualified:
             self.turn_indx = (self.turn_indx + 1) % len(self.players)
         player_up: Player = self.players[self.turn_indx]
         await self.conn_manager.broadcast_new_turn(player_up, self.players)
@@ -151,57 +151,23 @@ class LiveClueGame(ClueGame):
             return {"error": "Player not on board"}
         
         r, c = self.board.p_locs[player_id]
-        is_room = self.board.is_room(r, c)
-        if not is_room:
+        if not self.board.is_room(r, c):
             return {"error": "You must be in a room to make a suggestion"}
         
         space: RoomSpace = self.board.board[r, c]
-        current_room = space.room
-        suggestion = Suggestion(weapon, current_room, suspect)
-        
-        # Move the suspected player to this room
-        suspect_moved = False
-        suspect_player_name = None
-        for p in self.players:
-            # Check if this player's name matches the suspect
-            if suspect.value.lower() in p.name.lower():
-                suspect_player_id = p.id
-            else:
-                continue
-                
-            # Move this player to the suggesting player's room
-            if suspect_player_id in self.board.p_locs:
-                old_r, old_c = self.board.p_locs[suspect_player_id]
-                old_space = self.board.board[old_r, old_c]
-                
-                # Remove from old location
-                if isinstance(old_space, Passageway):
-                    old_space.player = None
-                elif isinstance(old_space, RoomSpace):
-                    if p in old_space.players:
-                        old_space.players.remove(p)
-                
-                # Add to new room
-                space.add_player(p)
-                self.board.p_locs[suspect_player_id] = (r, c)
-                suspect_moved = True
-                suspect_player_name = p.name
-                LOG.info(f"Moved suspect {p.name} to {current_room.value}")
-            break
-        
-        # Try to disprove the suggestion
+        suggestion = Suggestion(weapon, space.room, suspect)
+        suspect_moved = self.move_suggested_suspect((r, c), suspect)
         disprove_result = self.disprove(player_id, suggestion)
         
         return {
-            "suggestion": {
-                "room": current_room.value,
-                "weapon": weapon.value,
-                "suspect": suspect.value
-            },
+            "room": space.room.value,
             "suspect_moved": suspect_moved,
             "suspect_player_name": suspect_player_name,
             "disprove": disprove_result
         }
+    
+    def move_suggested_suspect(self, loc: Tuple[int, int], sus: Suspect) -> bool:
+        pass
     
     def disprove(self, suggesting_player_id: str, suggestion: Suggestion) -> dict:
         """
@@ -250,13 +216,15 @@ class LiveClueGame(ClueGame):
     async def handle_accuse(self, p_id: str, accusation: Suggestion) -> None:
         pname: str = self.get_player_name(p_id)
         if accusation == self.solution:
-            self.conn_manager.broadcast_winner(pname, accusation)
-            self.end_game(pname)
+            await self.conn_manager.broadcast_winner(pname, accusation)
+            await self.end_game(pname)
+            LOG.info(f"{pname} made a successful accusation")
         else:
-            self.conn_manager.broadcast_wrong_accusation(pname, accusation)
+            await self.conn_manager.broadcast_wrong_accusation(pname, accusation)
             self._get_player_by_id(p_id).set_disqualified()
+            LOG.info(f"{pname} made an incorrect accusation. He/she is disqualified.")
             if all([p.is_disqualified for p in self.players]):
-                await self.end_game("No one wins")
+                await self.end_game("No one")
             else:
                 await self.increment_turn()
 
@@ -264,6 +232,7 @@ class LiveClueGame(ClueGame):
         for p in self.players:
             p.set_disqualified()
         await self.conn_manager.end_game(winner_name, self.solution)
+        LOG.info(f"Game is over. {winner_name} won!")
 
     # ---- Turn helpers for frontend ----
     def get_turn_order_ids(self) -> List[str]:
