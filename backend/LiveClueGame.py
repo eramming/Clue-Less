@@ -9,7 +9,6 @@ from Room import Room
 from Weapon import Weapon
 from Suspect import Suspect
 from Suggestion import Suggestion
-from Action import Action
 from ConnManager import ConnManager
 from fastapi import WebSocket
 from logging import Logger, getLogger
@@ -88,60 +87,23 @@ class LiveClueGame(ClueGame):
     def available_characters(self) -> List[str]:
         return list(set([s.value for s in Suspect]) - {p.character.value for p in self.players})
     
-    def increment_turn(self) -> None:
+    async def increment_turn(self) -> None:
         self.turn_indx = (self.turn_indx + 1) % len(self.players)
+        while self.players[self.turn_indx].is_disqualified():
+            self.turn_indx = (self.turn_indx + 1) % len(self.players)
+        player_up: Player = self.players[self.turn_indx]
+        await self.conn_manager.broadcast_new_turn(player_up, self.players)
+        LOG.info(f"Turn advanced to {player_up.name}")
+        
 
-    def remove_player(self, player_id: str) -> None:
+    async def remove_player(self, player_id: str) -> None:
         self.players = [p for p in self.players if p.id != player_id]
         self.board.remove_player(player_id)
-        self.conn_manager.disconnect_player(player_id)
-    
-    @override
-    def run(self):
-        self.solution = self._generate_rand_soln()
-        self._redeal_cards()
-        while self.unsolved:
-            self.play_turn(self.players[self.turn_indx])
-            self.turn_indx = (self.turn_indx + 1) % len(self.players)
-        winner = self.players[(self.turn_indx-1)%len(self.players)]
-        self.end_game(winner)
-
-    @override
-    def play_turn(self, player: Player) -> None:
-        if player.is_disqualified:
-            return
-        # conn: PlayerConn = self.conn_manager.get_by_id(player.id)
-        
-        # Send Player X Options:
-        # Legacy movement options not used; supply empty list
-        options: List[Tuple] = []
-        self.conn_manager.give_movement_options(player.id, options)
-
-        # Receive Player X's Action: movement and suggestion
-        # Legacy synchronous path not used in websocket version; skip undefined call
-        act: Action = Action(Suggestion(Weapon.DAGGER, Room.STUDY, list(Suspect)[0]), (0,0))  # placeholder
-
-        # Update board
-        self.update_board(player, act.new_loc)
-
-        # Evaluate (legacy path uses simple evidence type)
-        ev = None
-        self.conn_manager.send_evidence(player.id, ev)
-
-        # All players get updated state
-        self.conn_manager.share_updates_with_others(player.id, act)
-        
-        # Ask player if they'd like to accuse
-        accusation: Suggestion = self.conn_manager.get_accusation(player.id)
-        if self.solution == accusation:
-            self.unsolved = False
-        else:
-            player.set_disqualified()
-
+        await self.conn_manager.disconnect_player(player_id)
+        await self.conn_manager.broadcast_game_state()
 
     async def broadcast_game_state(self) -> None:
         await self.conn_manager.broadcast_game_state()
-
 
     def get_game_state(self) -> GameState:
         player_states = []
@@ -149,7 +111,6 @@ class LiveClueGame(ClueGame):
             r, c = self.board.p_locs[p.id]            
             player_states.append(PlayerState(p.id, p.name, r, c))
         return GameState(player_states, self.get_current_turn_id())
-    
 
     async def _redeal_cards(self) -> None:
         """
@@ -158,7 +119,7 @@ class LiveClueGame(ClueGame):
         """
         all_rooms = [r for r in Room if r != self.solution.room]
         all_weapons = [w for w in Weapon if w != self.solution.weapon]
-        all_suspects = [s for s in Suspect if s != self.solution.suspects]
+        all_suspects = [s for s in Suspect if s != self.solution.suspect]
         deck = all_rooms + all_weapons + all_suspects
         random.shuffle(deck)
 
@@ -181,8 +142,6 @@ class LiveClueGame(ClueGame):
             await self.conn_manager.broadcast_movement(p, target_pos)
         return was_moved
     
-
-            
     def make_suggestion(self, player_id: str, suspect: Suspect, weapon: Weapon) -> dict:
         """
         Make a suggestion. Player must be in a room.
@@ -269,8 +228,8 @@ class LiveClueGame(ClueGame):
                 matching_cards.append(("room", suggestion.room.value))
             if suggestion.weapon in hand:
                 matching_cards.append(("weapon", suggestion.weapon.value))
-            if suggestion.suspects in hand:
-                matching_cards.append(("suspect", suggestion.suspects.value))
+            if suggestion.suspect in hand:
+                matching_cards.append(("suspect", suggestion.suspect.value))
             
             if matching_cards:
                 # This player can disprove - return first matching card
@@ -287,17 +246,24 @@ class LiveClueGame(ClueGame):
         # No one could disprove
         LOG.info("No one could disprove the suggestion")
         return {"disproved": False}
-
-    def end_game(self, winner: Player) -> None:
-        """
-        End the game and announce the winner.
-        """
-        # Announce the winner and reveal stored solution
-        LOG.info(f"🏆 {winner.name} has won the game!")
-        if self.solution:
-            LOG.info(f"🔍 The solution was: Room={self.solution.room.value}, Weapon={self.solution.weapon.value}, Suspect={self.solution.suspects.value}")
+    
+    async def handle_accuse(self, p_id: str, accusation: Suggestion) -> None:
+        pname: str = self.get_player_name(p_id)
+        if accusation == self.solution:
+            self.conn_manager.broadcast_winner(pname, accusation)
+            self.end_game(pname)
         else:
-            LOG.warning("No solution stored when ending game.")
+            self.conn_manager.broadcast_wrong_accusation(pname, accusation)
+            self._get_player_by_id(p_id).set_disqualified()
+            if all([p.is_disqualified for p in self.players]):
+                await self.end_game("No one wins")
+            else:
+                await self.increment_turn()
+
+    async def end_game(self, winner_name: str) -> None:
+        for p in self.players:
+            p.set_disqualified()
+        await self.conn_manager.end_game(winner_name, self.solution)
 
     # ---- Turn helpers for frontend ----
     def get_turn_order_ids(self) -> List[str]:
