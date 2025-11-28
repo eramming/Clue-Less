@@ -78,69 +78,15 @@ class PlayerSession:
     async def send_error(self, event: str, error: str) -> None:
         await self.ws.send_json({"event": event, "error": error})
 
-
-    async def disprove_suggestion(self, result: dict) -> None:
-        disprove = result.get("disprove", {})
-        if disprove.get("disproved"):
-            await self.ws.send_json({
-                "event": "disprove_private",
-                "disprover_name": disprove["disprover_name"],
-                "card_type": disprove["card_type"],
-                "card_value": disprove["card_value"]
-            })
-            await self.game.conn_manager.broadcast({
-                "event": "game_notification",
-                "message": f"❌ {disprove['disprover_name']} disproved the suggestion",
-                "type": "disprove",
-                "disprover_name": disprove["disprover_name"]
-            })
-        else:
-            await self.game.conn_manager.broadcast({
-                "event": "game_notification",
-                "message": f"✅ No one could disprove the suggestion!",
-                "type": "no_disprove"
-            })
-
-
-    async def make_suggestion(self, s: str, w: str) -> dict:
-        result = self.game.make_suggestion(self.p_id, Suspect(s), Weapon(w))
-        if "error" in result:
-            await self.send_error("suggest_error", result["error"])
-            return
-        p_name = self.game.get_player_name(self.p_id)
-        await self.game.conn_manager.broadcast({
-            "event": "game_notification",
-            "message": f"🔍 {p_name} suggests: {s} in the {result['room']} with the {w}",
-            "type": "suggestion",
-            "player_name": p_name,
-            "suggestion": {
-                "suspect": s,
-                "room": result['room'],
-                "weapon": w
-            }
-        })
-        
-        # If suspect was moved, broadcast that
-        if result.get("suspect_moved"):
-            await self.game.conn_manager.broadcast({
-                "event": "game_notification",
-                "message": f"👤 {result['suspect_player_name']} was moved to the {result['room']}",
-                "type": "suspect_moved"
-            })
-            await self.game.broadcast_game_state()
-        return result
-
-
     async def handle_suggest(self, payload: dict) -> None:
-        suspect_value = payload.get("suspect")
-        weapon_value = payload.get("weapon")
-        if (not suspect_value or not weapon_value
-            or not any(suspect_value == s.value for s in Suspect)
-            or not any(weapon_value == w.value for w in Weapon)):
+        sus: str = payload.get("suspect")
+        wpn: str = payload.get("weapon")
+        if (not sus or not wpn
+            or not any(sus == s.value for s in Suspect)
+            or not any(wpn == w.value for w in Weapon)):
             await self.send_error("suggest_error", "Invalid or missing suspect or weapon")
             return
-        result = await self.make_suggestion(suspect_value, weapon_value)
-        await self.disprove_suggestion(result)
+        await self.game.make_suggestion(self.p_id, Suspect(sus), Weapon(wpn))
         await self.game.increment_turn()
 
 

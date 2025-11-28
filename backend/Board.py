@@ -96,6 +96,13 @@ class Board:
         elif isinstance(space, RoomSpace):
             space.remove_player(p_id)
 
+    def get_space_name(self, r: int, c: int) -> str:
+        space: BoardSpace = self.board[r, c]
+        if isinstance(space, Passageway):
+            return "passageway"
+        elif isinstance(space, RoomSpace):
+            return space.room.value
+
     def valid_moves(self, player_id: str) -> List[Tuple[int, int]]:
         """
         Calculate valid moves for a player based on Clue-Less rules:
@@ -146,6 +153,23 @@ class Board:
         
         return valid_moves
     
+    def move_player_unchecked(self, player: Player, target_pos: Tuple[int, int]) -> None:
+        old_r, old_c = self.p_locs[player.id]
+        new_r, new_c = target_pos
+        
+        old_space = self.board[old_r, old_c]
+        self._remove_player_from_space(player.id, old_space)
+        
+        new_space = self.board[new_r, new_c]
+        if isinstance(new_space, Passageway):
+            new_space.player = player
+        elif isinstance(new_space, RoomSpace):
+            new_space.add_player(player)
+        
+        self.p_locs[player.id] = (new_r, new_c)
+        
+        LOG.info(f"Moved player {player.name} from ({old_r},{old_c}) to ({new_r},{new_c})")
+        
 
     def move_player(self, player: Player, target_pos: Tuple[int, int]) -> bool:
         """
@@ -162,21 +186,7 @@ class Board:
             LOG.warning(f"Invalid move for {p_id}: {target_pos} not in {valid_moves}")
             return False
         
-        old_r, old_c = self.p_locs[p_id]
-        new_r, new_c = target_pos
-        
-        old_space = self.board[old_r, old_c]
-        self._remove_player_from_space(p_id, old_space)
-        
-        new_space = self.board[new_r, new_c]
-        if isinstance(new_space, Passageway):
-            new_space.player = player
-        elif isinstance(new_space, RoomSpace):
-            new_space.add_player(player)
-        
-        self.p_locs[p_id] = (new_r, new_c)
-        
-        LOG.info(f"Moved player {player.name} from ({old_r},{old_c}) to ({new_r},{new_c})")
+        self.move_player_unchecked(player, target_pos)
         return True
 
 
