@@ -29,6 +29,7 @@ export function initializeSuggestionModal() {
     const pSus = document.getElementById("panelSuspectSelect");
     const pWpn = document.getElementById("panelWeaponSelect");
     const pBtn = document.getElementById("panelSuggestBtn");
+    const endTurnBtn = document.getElementById("panelSuggestEndTurnBtn");
     const pRoom = document.getElementById("suggestionPanelRoom");
 
     // Helper to clear and keep placeholder (first option with empty value)
@@ -162,6 +163,17 @@ export function initializeSuggestionModal() {
             }
         };
     }
+    // Persistent panel behavior
+    if (endTurnBtn) {
+        endTurnBtn.onclick = () => {
+            if (window.ws && window.ws.readyState === WebSocket.OPEN) {
+                window.ws.send(JSON.stringify({ command: "END_TURN" }));
+                log(`🔍 Turn ended.`);
+            } else {
+                alert("Not connected to game");
+            }
+        };
+    }
 
     // Mark as initialized (but always allow re-init)
     window.__suggestionInitDone = true;
@@ -263,6 +275,7 @@ function hideSuggestionButton() {
 function setSuggestionPanel(enabled, roomName) {
     const panel = document.getElementById("suggestionPanel");
     const pBtn = document.getElementById("panelSuggestBtn");
+    const endTurnBtn = document.getElementById("panelSuggestEndTurnBtn");
     const pRoom = document.getElementById("suggestionPanelRoom");
     if (!panel) return;
     // Panel is always visible once game area shows; disabled when not allowed
@@ -275,6 +288,11 @@ function setSuggestionPanel(enabled, roomName) {
         pBtn.disabled = !enabled;
         pBtn.style.opacity = enabled ? "1" : "0.5";
         pBtn.title = enabled ? "Make a suggestion" : "Available only on your turn while in a room";
+    }
+    if (endTurnBtn) {
+        endTurnBtn.disabled = !enabled;
+        endTurnBtn.style.opacity = enabled ? "1" : "0.5";
+        endTurnBtn.title = enabled ? "Make a suggestion" : "Choose to end turn without suggesting";
     }
     if (!enabled && pRoom) {
         pRoom.textContent = "Enter a room to suggest";

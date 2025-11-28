@@ -86,7 +86,7 @@ class ConnManager:
             "solution": {"room": r, "weapon": w, "suspect": s}
         })
 
-    async def end_game(self, pname: str, soln: Suggestion) -> None:
+    async def broadcast_end_game(self, pname: str, soln: Suggestion) -> None:
         (s, r, w) = soln.as_tuple()
         await self.broadcast({
             "event": "GAME_OVER",

@@ -84,6 +84,10 @@ class Board:
     def is_room(self, r: int, c: int) -> bool:
         return r % 2 == 0 and c % 2 == 0
     
+    def is_player_in_room(self, p_id) -> bool:
+        r, c = self.p_locs[p_id]
+        return self.is_room(r, c)
+    
     def remove_player(self, player_id: str) -> None:
         r, c = self.p_locs[player_id]
         space = self.board[r, c]

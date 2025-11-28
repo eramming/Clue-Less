@@ -439,7 +439,7 @@ async function joinGameHelper(gameId, playerName, character) {
             if (closeBtn) closeBtn.onclick = () => { try { exitGame(); } catch (e) { modal.style.display = 'none'; } };
             // Disable interactive controls
             try {
-                document.querySelectorAll('#accuseBtn, #panelSuggestBtn, #panelSuspectSelect, #panelWeaponSelect').forEach(el => {
+                document.querySelectorAll('#accuseBtn, #panelSuggestBtn, #panelSuggestEndTurnBtn, #panelSuspectSelect, #panelWeaponSelect').forEach(el => {
                     if (el) el.disabled = true;
                 });
             } catch (e) {}
