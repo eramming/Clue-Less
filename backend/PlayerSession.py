@@ -113,10 +113,4 @@ class PlayerSession:
             await self.send_error("move_error", "Invalid move.")
 
     async def handle_end_turn(self) -> None:
-        players = self.game.get_players()
-        self.game.increment_turn()
-        turn_indx = self.game.turn_indx
-        order = [{"id": p.id, "name": p.name} for p in players]
-        current_id = players[turn_indx].id
-        payload = {"event": "turn_update", "current_turn_id": current_id, "order": order}
-        await self.game.conn_manager.broadcast(payload)
+        await self.game.increment_turn()

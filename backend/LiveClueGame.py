@@ -146,6 +146,8 @@ class LiveClueGame(ClueGame):
         if was_moved:
             LOG.info(f"Player {player_id} moved to {target_pos}")
             await self.conn_manager.broadcast_movement(p, target_pos)
+            if not self.board.is_player_in_room(player_id):
+                await self.increment_turn()
         return was_moved
     
     async def make_suggestion(self, player_id: str, suspect: Suspect, weapon: Weapon) -> None:
@@ -238,7 +240,7 @@ class LiveClueGame(ClueGame):
     async def end_game(self, winner_name: str) -> None:
         for p in self.players:
             p.set_disqualified()
-        await self.conn_manager.end_game(winner_name, self.solution)
+        await self.conn_manager.broadcast_end_game(winner_name, self.solution)
         LOG.info(f"Game is over. {winner_name} won!")
 
     # ---- Turn helpers for frontend ----
