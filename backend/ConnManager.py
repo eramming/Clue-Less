@@ -114,6 +114,35 @@ class ConnManager:
             "type": "turn_change"
         })
 
+    async def broadcast_suggestion(self, p_name: str, sug: Suggestion) -> None:
+        await self.broadcast({
+            "event": "game_notification",
+            "message": f"🔍 {p_name} suggests: {sug.suspect.value} in the {sug.room.value} with the {sug.weapon.value}",
+            "type": "suggestion",
+            "player_name": p_name,
+            "suggestion": {
+                "suspect": sug.suspect.value,
+                "room": sug.room.value,
+                "weapon": sug.weapon.value
+            }
+        })
+    
+    async def broadcast_disproved(self, disprover_name: str) -> None:
+        await self.broadcast({
+            "event": "game_notification",
+            "message": f"❌ {disprover_name} disproved the suggestion",
+            "type": "disprove",
+            "disprover_name": disprover_name
+        })
+        
+
+    async def broadcast_not_disproved(self) -> None:
+        await self.broadcast({
+            "event": "game_notification",
+            "message": f"✅ No one could disprove the suggestion!",
+            "type": "no_disprove"
+        })
+
     async def broadcast(self, message: dict) -> None:
         for conn in self.player_conns.values():
             await conn.send(message)
@@ -136,6 +165,16 @@ class ConnManager:
         }
         await self.send_private_message(p.id, message)
         LOG.info(f"Sent hand to {p.name}: {card_names}")
+
+    async def send_disproved_privately(self, suggester_id: str, card_type: str,
+                                       card_value: str, disprover_name: str) -> None:
+        message = {
+            "event": "disprove_private",
+            "disprover_name": disprover_name,
+            "card_type": card_type,
+            "card_value": card_value
+        }
+        await self.send_private_message(suggester_id, message)
 
 
     async def send_private_message(self, player_id: str, message: dict):

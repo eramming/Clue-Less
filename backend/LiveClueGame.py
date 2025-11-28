@@ -84,12 +84,18 @@ class LiveClueGame(ClueGame):
                 return p
         return None
     
+    def get_player_by_character(self, sus: Suspect) -> Player:
+        for p in self.players:
+            if p.character == sus:
+                return p
+        return None
+    
     def available_characters(self) -> List[str]:
         return list(set([s.value for s in Suspect]) - {p.character.value for p in self.players})
     
     async def increment_turn(self) -> None:
         self.turn_indx = (self.turn_indx + 1) % len(self.players)
-        while self.players[self.turn_indx].is_disqualified():
+        while self.players[self.turn_indx].is_disqualified:
             self.turn_indx = (self.turn_indx + 1) % len(self.players)
         player_up: Player = self.players[self.turn_indx]
         await self.conn_manager.broadcast_new_turn(player_up, self.players)
@@ -142,78 +148,50 @@ class LiveClueGame(ClueGame):
             await self.conn_manager.broadcast_movement(p, target_pos)
         return was_moved
     
-    def make_suggestion(self, player_id: str, suspect: Suspect, weapon: Weapon) -> dict:
+    async def make_suggestion(self, player_id: str, suspect: Suspect, weapon: Weapon) -> None:
         """
         Make a suggestion. Player must be in a room.
         Returns dict with suggestion details and disprove results.
         """
-        if player_id not in self.board.p_locs:
-            return {"error": "Player not on board"}
-        
         r, c = self.board.p_locs[player_id]
-        is_room = self.board.is_room(r, c)
-        if not is_room:
-            return {"error": "You must be in a room to make a suggestion"}
+        if not self.board.is_room(r, c):
+            await self.conn_manager.send_private_message(
+                player_id, {"suggest_error": "You must be in a room to make a suggestion"}
+            )
+            return
         
         space: RoomSpace = self.board.board[r, c]
-        current_room = space.room
-        suggestion = Suggestion(weapon, current_room, suspect)
-        
-        # Move the suspected player to this room
-        suspect_moved = False
-        suspect_player_name = None
-        for p in self.players:
-            # Check if this player's name matches the suspect
-            if suspect.value.lower() in p.name.lower():
-                suspect_player_id = p.id
-            else:
-                continue
-                
-            # Move this player to the suggesting player's room
-            if suspect_player_id in self.board.p_locs:
-                old_r, old_c = self.board.p_locs[suspect_player_id]
-                old_space = self.board.board[old_r, old_c]
-                
-                # Remove from old location
-                if isinstance(old_space, Passageway):
-                    old_space.player = None
-                elif isinstance(old_space, RoomSpace):
-                    if p in old_space.players:
-                        old_space.players.remove(p)
-                
-                # Add to new room
-                space.add_player(p)
-                self.board.p_locs[suspect_player_id] = (r, c)
-                suspect_moved = True
-                suspect_player_name = p.name
-                LOG.info(f"Moved suspect {p.name} to {current_room.value}")
-            break
-        
-        # Try to disprove the suggestion
-        disprove_result = self.disprove(player_id, suggestion)
-        
-        return {
-            "suggestion": {
-                "room": current_room.value,
-                "weapon": weapon.value,
-                "suspect": suspect.value
-            },
-            "suspect_moved": suspect_moved,
-            "suspect_player_name": suspect_player_name,
-            "disprove": disprove_result
-        }
+        suggestion = Suggestion(weapon, space.room, suspect)
+        p_name = self.get_player_name(player_id)
+        await self.conn_manager.broadcast_suggestion(p_name, suggestion)
+
+        await self.move_suggested_suspect((r, c), suspect)
+        await self.disprove(player_id, suggestion)
     
-    def disprove(self, suggesting_player_id: str, suggestion: Suggestion) -> dict:
+    async def move_suggested_suspect(self, loc: Tuple[int, int], sus: Suspect) -> None:
+        p = self.get_player_by_character(sus)
+        if not p:
+            return False
+        self.board.move_player_unchecked(p, loc)
+        r, c = loc
+        await self.conn_manager.broadcast({
+            "event": "game_notification",
+            "message": f"👤 {p.name} was moved to the {self.board.get_space_name(r, c)}",
+            "type": "suspect_moved"
+        })
+        await self.broadcast_game_state()
+    
+    async def disprove(self, suggester_id: str, suggestion: Suggestion) -> dict:
         """
         Try to disprove a suggestion by checking other players' hands.
         Starting with the player to the left, check if they have any matching cards.
         Returns dict with disprove info or None if no one can disprove.
         """
-        if not self.players or suggesting_player_id not in [p.id for p in self.players]:
+        if not self.players or suggester_id not in [p.id for p in self.players]:
             return {"disproved": False}
         
         # Find suggesting player's index
-        suggesting_idx = next(i for i, p in enumerate(self.players) if p.id == suggesting_player_id)
+        suggesting_idx = next(i for i, p in enumerate(self.players) if p.id == suggester_id)
         
         # Check each player's hand, starting with the player to the left
         num_players = len(self.players)
@@ -234,29 +212,26 @@ class LiveClueGame(ClueGame):
             if matching_cards:
                 # This player can disprove - return first matching card
                 card_type, card_value = matching_cards[0]
+                await self.conn_manager.send_disproved_privately(suggester_id, card_type,
+                                                           card_value, player.name)
+                await self.conn_manager.broadcast_disproved(player.name)
                 LOG.info(f"{player.name} disproves with {card_type}: {card_value}")
-                return {
-                    "disproved": True,
-                    "disprover_id": player.id,
-                    "disprover_name": player.name,
-                    "card_type": card_type,
-                    "card_value": card_value
-                }
-        
-        # No one could disprove
+                return
+        await self.conn_manager.broadcast_not_disproved()
         LOG.info("No one could disprove the suggestion")
-        return {"disproved": False}
     
     async def handle_accuse(self, p_id: str, accusation: Suggestion) -> None:
         pname: str = self.get_player_name(p_id)
         if accusation == self.solution:
-            self.conn_manager.broadcast_winner(pname, accusation)
-            self.end_game(pname)
+            await self.conn_manager.broadcast_winner(pname, accusation)
+            await self.end_game(pname)
+            LOG.info(f"{pname} made a successful accusation")
         else:
-            self.conn_manager.broadcast_wrong_accusation(pname, accusation)
+            await self.conn_manager.broadcast_wrong_accusation(pname, accusation)
             self._get_player_by_id(p_id).set_disqualified()
+            LOG.info(f"{pname} made an incorrect accusation. He/she is disqualified.")
             if all([p.is_disqualified for p in self.players]):
-                await self.end_game("No one wins")
+                await self.end_game("No one")
             else:
                 await self.increment_turn()
 
@@ -264,6 +239,7 @@ class LiveClueGame(ClueGame):
         for p in self.players:
             p.set_disqualified()
         await self.conn_manager.end_game(winner_name, self.solution)
+        LOG.info(f"Game is over. {winner_name} won!")
 
     # ---- Turn helpers for frontend ----
     def get_turn_order_ids(self) -> List[str]:
