@@ -87,7 +87,7 @@ class ConnManager:
         })
 
     async def end_game(self, pname: str, soln: Suggestion) -> None:
-        (s, w, r) = soln.as_tuple()
+        (s, r, w) = soln.as_tuple()
         await self.broadcast({
             "event": "GAME_OVER",
             "winner": pname,
