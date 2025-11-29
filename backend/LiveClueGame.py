@@ -1,9 +1,9 @@
 from Board import Board
-from BoardSpace import Passageway, RoomSpace
+from BoardSpace import RoomSpace
 from Player import Player
 from GameState import GameState, PlayerState
 import random
-from typing import List, override, Tuple, Union, Dict
+from typing import List, override, Tuple, Union, Dict, Set
 from ClueGame import ClueGame
 from Room import Room
 from Weapon import Weapon
@@ -28,6 +28,8 @@ class LiveClueGame(ClueGame):
         self.solution: Suggestion = self._generate_rand_soln()
         self.turn_indx: int = 0
         self.connecting_players: Dict[str, Player] = {}
+        self.curr_turn_actions_taken: Set[str] = set()
+        self.pid_of_forced_move: str = None
 
     def _generate_rand_soln(self) -> Suggestion:
         """
@@ -94,6 +96,9 @@ class LiveClueGame(ClueGame):
         return list(set([s.value for s in Suspect]) - {p.character.value for p in self.players})
     
     async def increment_turn(self) -> None:
+        self.curr_turn_actions_taken = set()
+        if self.pid_of_forced_move == self.players[self.turn_indx].id:
+            self.pid_of_forced_move = None
         self.turn_indx = (self.turn_indx + 1) % len(self.players)
         while self.players[self.turn_indx].is_disqualified:
             self.turn_indx = (self.turn_indx + 1) % len(self.players)
@@ -138,13 +143,18 @@ class LiveClueGame(ClueGame):
             await self.conn_manager.send_hand_privately(player, self.solution)
 
     def valid_moves(self, player_id: str) -> List[Tuple[int, int]]:
+        if any(action in self.curr_turn_actions_taken for action in ["move", "suggest"]):
+            return []
         return self.board.valid_moves(player_id)
 
     async def move_player(self, player_id: str, target_pos: Tuple[int, int]) -> bool:
+        if any(action in self.curr_turn_actions_taken for action in ["move", "suggest"]):
+            return False
         p: Player = self._get_player_by_id(player_id)
         was_moved: bool = self.board.move_player(p, target_pos)
         if was_moved:
             LOG.info(f"Player {player_id} moved to {target_pos}")
+            self.curr_turn_actions_taken.add("move")
             await self.conn_manager.broadcast_movement(p, target_pos)
             if not self.board.is_player_in_room(player_id):
                 await self.increment_turn()
@@ -161,20 +171,27 @@ class LiveClueGame(ClueGame):
                 player_id, {"suggest_error": "You must be in a room to make a suggestion"}
             )
             return
+        if "suggest" in self.curr_turn_actions_taken:
+            return
+        elif "move" not in self.curr_turn_actions_taken and self.pid_of_forced_move != self.players[self.turn_indx].id:
+            return
         
         space: RoomSpace = self.board.board[r, c]
         suggestion = Suggestion(weapon, space.room, suspect)
         p_name = self.get_player_name(player_id)
         await self.conn_manager.broadcast_suggestion(p_name, suggestion)
+        self.curr_turn_actions_taken.add("suggest")
 
         await self.move_suggested_suspect((r, c), suspect)
         await self.disprove(player_id, suggestion)
+        await self.broadcast_game_state()
     
     async def move_suggested_suspect(self, loc: Tuple[int, int], sus: Suspect) -> None:
         p = self.get_player_by_character(sus)
         if not p:
-            return False
+            return
         self.board.move_player_unchecked(p, loc)
+        self.pid_of_forced_move = p.id
         r, c = loc
         await self.conn_manager.broadcast({
             "event": "game_notification",
