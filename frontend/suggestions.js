@@ -1,6 +1,7 @@
 // Handle suggestion UI and logic
 // Use namespace import to avoid hard failures if a named export is missing in some builds
 import * as Enums from "./enums.js";
+import { highlightValidMoves } from "./renderBoard.js";
 import { log, titleCase } from "./utilities.js";
 
 // Room position mapping (matches backend Board.py ROOM_LOCS)
@@ -127,6 +128,7 @@ export function initializeSuggestionModal() {
             if (window.ws && window.ws.readyState === WebSocket.OPEN) {
                 window.ws.send(JSON.stringify({ command: "SUGGEST", payload: { suspect, weapon } }));
                 log(`🔍 Making suggestion: ${suspect} with ${weapon}`);
+                
                 modal.style.display = "none";
                 suspectSelect.value = "";
                 weaponSelect.value = "";

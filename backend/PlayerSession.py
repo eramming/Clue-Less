@@ -87,7 +87,6 @@ class PlayerSession:
             await self.send_error("suggest_error", "Invalid or missing suspect or weapon")
             return
         await self.game.make_suggestion(self.p_id, Suspect(sus), Weapon(wpn))
-        await self.game.increment_turn()
 
 
     async def handle_accuse(self, payload: dict) -> None:
